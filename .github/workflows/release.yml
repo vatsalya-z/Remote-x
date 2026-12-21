@@ -55,6 +55,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
+          sudo apt-get install -y software-properties-common
+          sudo add-apt-repository -y ppa:pipewire-debian/pipewire-upstream || true
+          sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
             build-essential \
@@ -63,28 +66,47 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             libpipewire-0.3-dev \
-            libclang-dev
+            libclang-dev \
+            libxkbcommon-dev
 
       - run: pnpm install --frozen-lockfile || pnpm install
       - run: pnpm --filter @remotex/shared-types build
 
-      # Signing & notarization run ONLY when operator secrets exist; never fabricated or logged.
+      # Signing & notarization run ONLY when operator secrets are non-empty.
+      # Passing empty APPLE_CERTIFICATE="" causes Tauri to invoke `security import` and fail.
       - name: Build Tauri Bundle (macOS Developer ID + Notarization if secrets configured)
         if: runner.os == 'macOS'
+        shell: bash
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm --filter @remotex/desktop exec tauri build --target ${{ matrix.target }}
+          _APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          _APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          _APPLE_ID: ${{ secrets.APPLE_ID }}
+          _APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          _APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$_APPLE_CERTIFICATE" ]; then
+            export APPLE_CERTIFICATE="$_APPLE_CERTIFICATE"
+            export APPLE_CERTIFICATE_PASSWORD="$_APPLE_CERTIFICATE_PASSWORD"
+          fi
+          if [ -n "$_APPLE_ID" ] && [ -n "$_APPLE_PASSWORD" ] && [ -n "$_APPLE_TEAM_ID" ]; then
+            export APPLE_ID="$_APPLE_ID"
+            export APPLE_PASSWORD="$_APPLE_PASSWORD"
+            export APPLE_TEAM_ID="$_APPLE_TEAM_ID"
+          fi
+          pnpm --filter @remotex/desktop exec tauri build --target ${{ matrix.target }}
 
       - name: Build Tauri Bundle (Windows Authenticode if configured)
         if: runner.os == 'Windows'
+        shell: bash
         env:
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: pnpm --filter @remotex/desktop exec tauri build --target ${{ matrix.target }}
+          _WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          _WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -n "$_WINDOWS_CERTIFICATE" ]; then
+            export WINDOWS_CERTIFICATE="$_WINDOWS_CERTIFICATE"
+            export WINDOWS_CERTIFICATE_PASSWORD="$_WINDOWS_CERTIFICATE_PASSWORD"
+          fi
+          pnpm --filter @remotex/desktop exec tauri build --target ${{ matrix.target }}
 
       - name: Build Tauri Bundle (Linux DEB / RPM / AppImage)
         if: runner.os == 'Linux'
@@ -118,7 +140,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: build-release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: "!cancelled() && startsWith(github.ref, 'refs/tags/v')"
     runs-on: ubuntu-latest
     steps:
       - name: Download all platform artifacts
