@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RemoteX PoC #3 — Cross-WebView Video Rendering Benchmark</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        margin: 24px;
+        color: #111827;
+        background: #f8fafc;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .controls {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      button {
+        background: #0f172a;
+        color: #ffffff;
+        border: none;
+        border-radius: 6px;
+        padding: 8px 14px;
+        cursor: pointer;
+      }
+      canvas {
+        width: 480px;
+        height: 270px;
+        border: 1px solid #cbd5e1;
+        background: #000000;
+      }
+      pre {
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 12px;
+        border-radius: 8px;
+        overflow-x: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>RemoteX PoC #3 — Cross-WebView Video Rendering Benchmark</h1>
+    <div class="card">
+      <div class="controls">
+        <label>
+          Profile:
+          <select id="profile">
+            <option value="720p30">1280x720 @ 30fps</option>
+            <option value="1080p30">1920x1080 @ 30fps</option>
+            <option value="1080p60" selected>1920x1080 @ 60fps</option>
+          </select>
+        </label>
+        <button id="runProbe">1. Probe WebCodecs &amp; WebGL2</button>
+        <button id="runOptionB">2. Run WebGL2 NV12 Shader Benchmark (180 frames)</button>
+      </div>
+    </div>
+    <div class="card">
+      <canvas id="renderCanvas" width="1920" height="1080"></canvas>
+    </div>
+    <div class="card">
+      <h3>Measured JSON Output</h3>
+      <pre id="output">Click "1. Probe WebCodecs &amp; WebGL2" to begin.</pre>
+    </div>
+    <script type="module" src="./bench.js"></script>
+  </body>
+</html>

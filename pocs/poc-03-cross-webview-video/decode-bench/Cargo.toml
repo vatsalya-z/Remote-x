@@ -1,0 +1,13 @@
+[package]
+name = "poc-03-ipc-render-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Isolated Phase 1 PoC #3: Option A (H.264 compressed IPC) vs Option B (decoded NV12/RGBA CPU conversion + buffer copy) benchmark"
+
+[workspace]
+
+[dependencies]
+anyhow = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

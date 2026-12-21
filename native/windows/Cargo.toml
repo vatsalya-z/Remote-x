@@ -1,0 +1,47 @@
+[package]
+name = "remotex-native-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+remotex-capture.workspace = true
+remotex-common.workspace = true
+remotex-core.workspace = true
+remotex-crypto.workspace = true
+remotex-input.workspace = true
+remotex-platform.workspace = true
+remotex-video.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Credentials",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Graphics_Capture",
+] }
+
+# Only this isolated OS FFI boundary crate relaxes unsafe_code.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+all = "warn"

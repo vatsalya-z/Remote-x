@@ -1,0 +1,11 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+allowBuilds:
+  '@nestjs/core': true
+  esbuild: true
+
+# Security overrides (Phase 5.0): Next.js 15.5 pins a vulnerable nested postcss.
+overrides:
+  postcss: ^8.5.23

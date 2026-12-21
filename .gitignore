@@ -1,0 +1,34 @@
+# Environment & Secrets (NEVER commit real credentials)
+.env
+.env.local
+.env.production
+.env.*.local
+.env.*.production
+apps/**/.env
+apps/**/.env.local
+apps/**/.env.production
+apps/**/.env.*.local
+apps/**/.env.*.production
+
+# Certificates & Keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.jks
+
+# Dependencies & Build Artifacts
+.pnpm-store/
+node_modules/
+dist/
+.next/
+target/
+coverage/
+apps/desktop/src-tauri/gen/
+*.tsbuildinfo
+
+# Logs & OS Files
+*.log
+.logs/
+.DS_Store

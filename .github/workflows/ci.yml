@@ -1,0 +1,102 @@
+name: RemoteX Monorepo CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  js-ts-ci:
+    name: TypeScript / React / Next.js / NestJS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+      - name: Production Dependency Security Audit (report)
+        run: pnpm audit --prod || echo "Review reported advisories in docs/SECURITY_AUDIT_REPORT.md"
+
+  rust-ci:
+    name: Rust Workspace & Tauri (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install Linux Tauri & PipeWire system dev libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libpipewire-0.3-dev \
+            libclang-dev \
+            libxkbcommon-dev
+      - run: pnpm install
+      - run: pnpm --filter @remotex/shared-types build && pnpm --filter @remotex/desktop build
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  # Phase 1 PoC native compile/unit checks per OS.
+  # IMPORTANT: CI compilation validates API/FFI compatibility on the target OS runner only;
+  # it does NOT replace physical GPU/display/compositor hardware runtime validation.
+  poc-native-checks:
+    name: Phase 1 PoCs (${{ matrix.os }} compile & unit checks)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux PipeWire & bindgen prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpipewire-0.3-dev libclang-dev pkg-config
+      - name: PoC #1, #3, #4 (macOS build & unit checks)
+        if: runner.os == 'macOS'
+        run: |
+          cargo test --release --manifest-path pocs/poc-01-macos-media/Cargo.toml
+          cargo build --release --manifest-path pocs/poc-03-cross-webview-video/decode-bench/Cargo.toml
+          cargo build --release --manifest-path pocs/poc-04-webrtc-eval/Cargo.toml
+      - name: PoC #2 Windows WinRT/DXGI/MF compile check (no GPU hardware validation)
+        if: runner.os == 'Windows'
+        run: cargo check --release --manifest-path pocs/poc-02-windows-media/Cargo.toml
+      - name: PoC #5 Linux Wayland/X11 compile check (no compositor/GPU validation)
+        if: runner.os == 'Linux'
+        run: cargo check --release --manifest-path pocs/poc-05-linux-media/Cargo.toml

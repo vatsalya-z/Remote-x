@@ -1,0 +1,15 @@
+[package]
+name = "webrtc-rs-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1.0"
+bytes = "1.8"
+hmac = "0.12"
+poc04-common = { path = "../common" }
+serde_json = "1.0"
+sha1 = "0.10"
+tokio = { version = "1", features = ["full"] }
+webrtc = "0.12"

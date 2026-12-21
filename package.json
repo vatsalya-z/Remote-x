@@ -1,0 +1,36 @@
+{
+  "name": "remotex",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RemoteX cross-platform remote desktop monorepo",
+  "scripts": {
+    "dev": "concurrently -n api,desktop -c blue,green \"pnpm dev:api\" \"pnpm dev:desktop\"",
+    "dev:api": "pnpm --filter @remotex/api dev",
+    "dev:desktop": "pnpm --filter @remotex/desktop dev",
+    "dev:web": "pnpm --filter @remotex/web dev",
+    "dev:dashboard": "pnpm --filter @remotex/dashboard dev",
+    "dev:admin": "pnpm --filter @remotex/admin dev",
+    "build": "pnpm --filter @remotex/shared-types build && pnpm --filter @remotex/sdk build && pnpm --filter @remotex/api build && pnpm --filter @remotex/web build && pnpm --filter @remotex/dashboard build && pnpm --filter @remotex/admin build && pnpm --filter @remotex/desktop build",
+    "build:api": "pnpm --filter @remotex/shared-types build && pnpm --filter @remotex/api build",
+    "build:desktop": "pnpm --filter @remotex/shared-types build && pnpm --filter @remotex/desktop build",
+    "lint": "eslint .",
+    "typecheck": "pnpm --filter @remotex/shared-types build && pnpm --filter @remotex/sdk build && pnpm --filter @remotex/api typecheck && pnpm --filter @remotex/web typecheck && pnpm --filter @remotex/dashboard typecheck && pnpm --filter @remotex/admin typecheck && pnpm --filter @remotex/desktop typecheck",
+    "test": "pnpm --filter @remotex/sdk build && pnpm --filter @remotex/sdk test && pnpm --filter @remotex/api test && pnpm --filter @remotex/dashboard test && pnpm --filter @remotex/desktop test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify:supabase": "pnpm --filter @remotex/api verify:supabase",
+    "rust:fmt": "cargo fmt --all -- --check",
+    "rust:check": "cargo check --workspace",
+    "rust:clippy": "cargo clippy --workspace --all-targets -- -D warnings",
+    "rust:test": "cargo test --workspace"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,68 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/common",
+    "crates/core",
+    "crates/crypto",
+    "crates/device-identity",
+    "crates/capture",
+    "crates/input",
+    "crates/video",
+    "crates/transport",
+    "crates/session",
+    "crates/platform",
+    "crates/diagnostics",
+    "native/windows",
+    "native/macos",
+    "native/linux",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Proprietary"
+publish = false
+
+[workspace.dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+bytes = "1.8"
+chrono = { version = "0.4", features = ["serde"] }
+ed25519-dalek = { version = "2.1", features = ["rand_core", "zeroize"] }
+futures = "0.3"
+hmac = "0.12"
+rand = "0.8"
+reqwest = { version = "0.13", features = ["json"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha1 = "0.10"
+sha2 = "0.10"
+thiserror = "2.0"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+uuid = { version = "1.11", features = ["v4"] }
+webrtc = "0.12"
+zeroize = { version = "1.8", features = ["derive"] }
+
+remotex-common = { path = "crates/common" }
+remotex-core = { path = "crates/core" }
+remotex-crypto = { path = "crates/crypto" }
+remotex-device-identity = { path = "crates/device-identity" }
+remotex-diagnostics = { path = "crates/diagnostics" }
+remotex-capture = { path = "crates/capture" }
+remotex-input = { path = "crates/input" }
+remotex-video = { path = "crates/video" }
+remotex-transport = { path = "crates/transport" }
+remotex-platform = { path = "crates/platform" }
+remotex-session = { path = "crates/session" }
+remotex-native-windows = { path = "native/windows" }
+remotex-native-macos = { path = "native/macos" }
+remotex-native-linux = { path = "native/linux" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

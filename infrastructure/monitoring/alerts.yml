@@ -1,0 +1,74 @@
+groups:
+  - name: remotex-sla-and-security-alerts
+    rules:
+      - alert: ApiServiceDown
+        expr: up{job="remotex-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'RemoteX NestJS API replica unreachable'
+
+      - alert: RemoteXApiInstanceDrainingOrUnready
+        expr: count(up{job="remotex-api"} == 1) < 2
+        for: 2m
+        labels:
+          severity: high
+        annotations:
+          summary: 'Fewer than 2 RemoteX API/WS replicas healthy behind Nginx pool'
+
+      - alert: RemoteXHighP95Latency
+        expr: histogram_quantile(0.95, sum(rate(remotex_http_request_duration_ms_bucket[5m])) by (le)) > 250
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'RemoteX control-plane HTTP p95 latency exceeded 250 ms'
+
+      - alert: RemoteXRedisDegradedFallback
+        expr: remotex_redis_connected == 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: 'RemoteX API lost Redis connectivity and fell back to local memory mode'
+
+      - alert: RemoteXTurnRegionUnhealthy
+        expr: remotex_turn_region_healthy == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'One or more regional Coturn relays marked unhealthy'
+
+      - alert: RemoteXTurnCapacityAbove80Pct
+        expr: (remotex_turn_region_allocations / clamp_min(remotex_turn_region_max_allocations, 1)) > 0.8
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Regional Coturn allocation utilization above 80%'
+
+      - alert: RemoteXSignalingErrorSpike
+        expr: rate(remotex_ws_failures_total[5m]) > 1
+        for: 2m
+        labels:
+          severity: high
+        annotations:
+          summary: 'Elevated WebSocket signaling rejections or failures'
+
+      - alert: AuthFailuresSpike
+        expr: rate(remotex_auth_failures_total[5m]) > 0.5
+        for: 2m
+        labels:
+          severity: high
+        annotations:
+          summary: 'Elevated authentication / device PoP failures detected'
+
+      - alert: ApiHighRssMemory
+        expr: remotex_process_rss_bytes > 600000000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'RemoteX API RSS approaching 768 MiB container cap'

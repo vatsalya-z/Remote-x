@@ -1,0 +1,48 @@
+[package]
+name = "remotex-desktop"
+default-run = "remotex-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "remotex_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+remotex-capture.workspace = true
+remotex-common.workspace = true
+remotex-core.workspace = true
+remotex-crypto.workspace = true
+remotex-device-identity.workspace = true
+remotex-diagnostics.workspace = true
+remotex-input.workspace = true
+remotex-platform.workspace = true
+remotex-session.workspace = true
+remotex-transport.workspace = true
+remotex-video.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tauri = { version = "2", features = [] }
+tokio.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+remotex-native-windows.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+remotex-native-macos.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+remotex-native-linux.workspace = true
+
+[lints]
+workspace = true

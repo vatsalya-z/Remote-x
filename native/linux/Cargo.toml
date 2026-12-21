@@ -1,0 +1,30 @@
+[package]
+name = "remotex-native-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+remotex-capture.workspace = true
+remotex-common.workspace = true
+remotex-core.workspace = true
+remotex-crypto.workspace = true
+remotex-input.workspace = true
+remotex-platform.workspace = true
+remotex-video.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = "0.9"
+oo7 = { version = "0.3", default-features = false, features = ["tokio", "native_crypto"] }
+pipewire = "0.8"
+reis = "0.3"
+tokio.workspace = true
+x11rb = { version = "0.13", features = ["shm", "damage", "xtest", "randr"] }
+
+# Only this isolated OS FFI boundary crate relaxes unsafe_code.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+all = "warn"

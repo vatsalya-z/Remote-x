@@ -1,0 +1,17 @@
+[package]
+name = "remotex-diagnostics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Privacy-minimised local device health metric collection for RemoteX (Phase 6.1)"
+
+[dependencies]
+serde.workspace = true
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

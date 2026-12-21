@@ -1,0 +1,14 @@
+node_modules
+dist
+target
+.next
+coverage
+.pnpm-store
+pnpm-lock.yaml
+Cargo.lock
+apps/desktop/src-tauri/gen
+apps/desktop/src-tauri/icons
+docs
+database
+.logs
+**/next-env.d.ts

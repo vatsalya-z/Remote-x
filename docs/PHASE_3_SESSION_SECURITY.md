@@ -1,0 +1,9 @@
+# RemoteX Phase 3 — Session Security & TURN Orchestration (`Sub-Phases 3.6 & 3.7`)
+
+- **Modules:** [sessions.service.ts](file:///Users/vatsalyabhardwaj/Desktop/Website%20Codes Zoom Digital/REMOTEX/apps/api/src/modules/sessions/sessions.service.ts), [relay.service.ts](file:///Users/vatsalyabhardwaj/Desktop/Website%20Codes Zoom Digital/REMOTEX/apps/api/src/modules/relay/relay.service.ts)
+
+## Controls Implemented
+1. **Strict Session Authorization (`assertParticipantAuthorized`)**: Validates active session state (`negotiating | active`), session TTL expiration, non-revoked host & viewer devices, and per-capability flags (`view`, `control`, `clipboard`, `fileTransfer`, `multiMonitor`).
+2. **Short-Lived Server-Side TURN Credentials**: `RelayService.issueSessionTurnCredentials` produces ephemeral HMAC-SHA1 Coturn credentials (`{unixExp}:{sessionId}`, default `600s` TTL). `TURN_SHARED_SECRET` is strictly isolated on the backend and validated with `verifyTurnCredential`.
+3. **Immediate Teardown & Kill Switch**: Host `POST /api/v1/sessions/:id/terminate` (`host_kill_switch`) or WebSocket `session.terminate` immediately moves session to `force_terminated` / `ended`, invalidates further signaling/TURN refresh calls, and pushes `session.terminated` to both peers.
+4. **Phase 2 Entry-Gate Hold Note**: Actual WebRTC media/input data plane orchestration inside the desktop Tauri binary remains held per [PHASE_3_READINESS_REPORT.md](file:///Users/vatsalyabhardwaj/Desktop/Website%20Codes%20Zoom%20Digital/REMOTEX/docs/PHASE_3_READINESS_REPORT.md) until Windows/Linux Phase 1 PoCs complete; verified WebRTC+Coturn data plane behavior remains backed by [POC_04_WEBRTC_EVALUATION.md](file:///Users/vatsalyabhardwaj/Desktop/Website%20Codes%20Zoom%20Digital/REMOTEX/docs/pocs/POC_04_WEBRTC_EVALUATION.md).

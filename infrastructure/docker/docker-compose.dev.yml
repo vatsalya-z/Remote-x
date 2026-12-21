@@ -1,0 +1,37 @@
+# Local development infrastructure template for Phase 1+ (Redis & Coturn).
+# PostgreSQL is provided by Supabase (managed project) in Phase 1.
+# Copy env variables locally before starting; never commit real TURN secrets.
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: remotex-redis-dev
+    ports:
+      - '6379:6379'
+    command: ['redis-server', '--appendonly', 'yes']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    container_name: remotex-coturn-dev
+    ports:
+      - '3478:3478/udp'
+      - '3478:3478/tcp'
+    environment:
+      - TURN_SECRET=${TURN_SHARED_SECRET:-replace_local_dev_turn_secret}
+    command:
+      - '-n'
+      - '--log-file=stdout'
+      - '--realm=dev.remotex.local'
+      - '--use-auth-secret'
+      - '--static-auth-secret=${TURN_SHARED_SECRET:-replace_local_dev_turn_secret}'
+      - '--no-cli'
+      - '--denied-peer-ip=10.0.0.0-10.255.255.255'
+      - '--denied-peer-ip=172.16.0.0-172.31.255.255'
+      - '--denied-peer-ip=192.168.0.0-192.168.255.255'
+      - '--denied-peer-ip=127.0.0.0-127.255.255.255'
+      - '--denied-peer-ip=169.254.0.0-169.254.255.255'

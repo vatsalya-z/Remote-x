@@ -1,0 +1,5 @@
+# RemoteX — Phase 7.5: Official SDK Strategy
+
+1. **Delivered (`@remotex/sdk`):** Unified TypeScript + Node.js SDK in [`packages/sdk`](file:///Users/vatsalyabhardwaj/Desktop/Website%20Codes%20Zoom%20Digital/REMOTEX/packages/sdk/src/index.ts), sharing CommonJS declarations cleanly across TypeScript/Node environments with zero runtime external npm dependencies (`node:crypto` + global `fetch`), tested in both [`sdk.spec.ts`](file:///Users/vatsalyabhardwaj/Desktop/Website%20Codes%20Zoom%20Digital/REMOTEX/packages/sdk/src/__tests__/sdk.spec.ts) (`3/3`) and live loopback integration tests (`phase7-developer-platform.spec.ts`).
+2. **Deferred / Unimplemented:** Python and Java SDKs were **not implemented** in this phase to avoid publishing untested code; both will be generated/verified against `GET /api/v1/public/openapi.json` once CI test suites for Python (`pytest`) and Java (`JUnit`) are added.
+3. **Exclusion rule:** Internal `/api/v1/admin/*` and `/v1/ws` desktop signaling endpoints are intentionally omitted.
