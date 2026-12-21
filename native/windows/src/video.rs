@@ -5,7 +5,9 @@
 //! `verified_on_hardware` stays `false` until validated on physical Windows 10/11 GPU hardware.
 
 use remotex_capture::CapturedFrame;
-use remotex_core::{CoreError, CoreResult};
+#[cfg(not(target_os = "windows"))]
+use remotex_core::CoreError;
+use remotex_core::CoreResult;
 use remotex_video::{
     EncodedPacket, EncoderConfig, VideoCodecBackendInfo, VideoEncoder, OPENH264_FALLBACK_POLICY,
 };

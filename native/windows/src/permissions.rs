@@ -21,10 +21,14 @@ pub fn is_input_desktop_accessible() -> Option<bool> {
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::System::StationsAndDesktops::{
-            CloseDesktop, OpenInputDesktop, DESKTOP_ACCESS_FLAGS,
+            CloseDesktop, OpenInputDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS,
         };
         unsafe {
-            match OpenInputDesktop(DESKTOP_ACCESS_FLAGS(0), false, DESKTOP_ACCESS_FLAGS(0x0100)) {
+            match OpenInputDesktop(
+                DESKTOP_CONTROL_FLAGS(0),
+                false,
+                DESKTOP_ACCESS_FLAGS(0x0100),
+            ) {
                 Ok(hdesk) => {
                     let _ = CloseDesktop(hdesk);
                     Some(true)

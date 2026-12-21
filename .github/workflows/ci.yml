@@ -24,6 +24,8 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm build
+      - name: Install redis-server for HA integration tests
+        run: sudo apt-get update && sudo apt-get install -y redis-server
       - run: pnpm test
       - name: Production Dependency Security Audit (report)
         run: pnpm audit --prod || echo "Review reported advisories in docs/SECURITY_AUDIT_REPORT.md"
@@ -33,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-22.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +67,7 @@ jobs:
             libclang-dev \
             libxkbcommon-dev
       - run: pnpm install
-      - run: pnpm --filter @remotex/shared-types build && pnpm --filter @remotex/desktop build
+      - run: pnpm --filter @remotex/shared-types build && pnpm --filter @remotex/api build && pnpm --filter @remotex/desktop build
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -78,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [macos-latest, windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

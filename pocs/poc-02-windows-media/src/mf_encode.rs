@@ -12,6 +12,7 @@ pub struct HardwareEncoderInfo {
 pub mod native {
     use super::HardwareEncoderInfo;
     use anyhow::Result;
+    use windows::core::PWSTR;
     use windows::Win32::Media::MediaFoundation::{
         IMFActivate, MFShutdown, MFStartup, MFTEnumEx, MFT_CATEGORY_VIDEO_ENCODER,
         MFT_ENUM_FLAG_ASYNCMFT, MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER,
@@ -37,7 +38,7 @@ pub mod native {
 
         let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
         let mut count = 0u32;
-        let flags = (MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER).0;
+        let flags = MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
 
         let res = unsafe {
             MFTEnumEx(
@@ -55,7 +56,18 @@ pub mod native {
             let slice = unsafe { std::slice::from_raw_parts(activates, count as usize) };
             for act_opt in slice {
                 if let Some(act) = act_opt {
-                    if let Ok(name_pwstr) = unsafe { act.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute) } {
+                    let mut name_pwstr = PWSTR::null();
+                    let mut name_len = 0u32;
+                    if unsafe {
+                        act.GetAllocatedString(
+                            &MFT_FRIENDLY_NAME_Attribute,
+                            &mut name_pwstr,
+                            &mut name_len,
+                        )
+                    }
+                    .is_ok()
+                        && !name_pwstr.is_null()
+                    {
                         let name = unsafe { name_pwstr.to_string().unwrap_or_default() };
                         unsafe { CoTaskMemFree(Some(name_pwstr.as_ptr() as *const _)) };
                         out.push(HardwareEncoderInfo {
