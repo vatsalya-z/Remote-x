@@ -12,7 +12,9 @@
 //! Usage:
 //!   phase_h_validator --mode audit
 
-use remotex_capture::{CaptureConfig, DisplayTopology, ScreenCapturer};
+use remotex_capture::DisplayTopology;
+#[cfg(target_os = "macos")]
+use remotex_capture::{CaptureConfig, ScreenCapturer};
 use remotex_core::CoreError;
 use remotex_crypto::{
     extract_sdp_dtls_fingerprint, sign_sdp_fingerprint, verify_sdp_fingerprint, Ed25519KeyPair,
@@ -32,6 +34,7 @@ use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 use uuid::Uuid;
 

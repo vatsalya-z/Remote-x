@@ -120,7 +120,9 @@ impl PlatformAdapter for WindowsPlatformAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(target_os = "windows"))]
     use remotex_core::CoreError;
+    #[cfg(not(target_os = "windows"))]
     use remotex_crypto::SecureKeyStore;
 
     #[test]
