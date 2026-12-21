@@ -49,7 +49,7 @@ pub fn enumerate_x11_displays() -> CoreResult<Vec<DisplayDescriptor>> {
 pub fn check_x11_xtest_permission() -> InputPermissionStatus {
     #[cfg(target_os = "linux")]
     {
-        use x11rb::connection::Connection;
+        use x11rb::connection::RequestConnection;
         match x11rb::connect(None) {
             Ok((conn, _)) => {
                 match conn.extension_information(x11rb::protocol::xtest::X11_EXTENSION_NAME) {
