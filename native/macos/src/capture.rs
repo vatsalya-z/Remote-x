@@ -2,9 +2,11 @@
 //! stateful screen capture pushing planar NV12 frames into `BoundedFrameQueue`.
 
 use remotex_capture::{
-    BoundedFrameQueue, CaptureConfig, CaptureStatus, CapturedFrame, ColorSpace, DisplayDescriptor,
-    PixelFormat, ScreenCapturer, DEFAULT_FRAME_QUEUE_CAPACITY,
+    BoundedFrameQueue, CaptureConfig, CaptureStatus, CapturedFrame, DisplayDescriptor,
+    ScreenCapturer, DEFAULT_FRAME_QUEUE_CAPACITY,
 };
+#[cfg(target_os = "macos")]
+use remotex_capture::{ColorSpace, PixelFormat};
 use remotex_core::{CoreError, CoreResult};
 use std::time::Duration;
 

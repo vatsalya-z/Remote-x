@@ -2,9 +2,10 @@
 
 use remotex_capture::DisplayTopology;
 use remotex_core::{CoreError, CoreResult};
+#[cfg(target_os = "macos")]
+use remotex_input::MouseButton;
 use remotex_input::{
-    InputController, InputPermissionStatus, KeyboardEvent, MouseButton, NormalizedPointerEvent,
-    ScrollDelta,
+    InputController, InputPermissionStatus, KeyboardEvent, NormalizedPointerEvent, ScrollDelta,
 };
 
 #[cfg(target_os = "macos")]
@@ -139,6 +140,7 @@ pub fn keyboard_modifier_mask(event: &KeyboardEvent) -> u32 {
 
 use std::sync::{Mutex, OnceLock};
 
+#[cfg(target_os = "macos")]
 const MODIFIER_KEYCODES: [u16; 8] = [
     0x37, 0x36, // MetaLeft / MetaRight
     0x38, 0x3C, // ShiftLeft / ShiftRight

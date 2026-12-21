@@ -1,11 +1,15 @@
 //! Stateful Apple VideoToolbox hardware H.264 encoder & decoder adapters.
 //! Hardware acceleration booleans are always queried live from VideoToolbox.
 
-use remotex_capture::{CapturedFrame, PixelFormat};
+use remotex_capture::CapturedFrame;
+#[cfg(target_os = "macos")]
+use remotex_capture::PixelFormat;
 use remotex_core::{CoreError, CoreResult};
+#[cfg(target_os = "macos")]
+use remotex_video::{bgra_to_nv12_bt709, H264PacketFormat};
 use remotex_video::{
-    bgra_to_nv12_bt709, DecodedFrame, EncodedPacket, EncoderConfig, H264PacketFormat,
-    VideoCodecBackendInfo, VideoDecoder, VideoEncoder, OPENH264_FALLBACK_POLICY,
+    DecodedFrame, EncodedPacket, EncoderConfig, VideoCodecBackendInfo, VideoDecoder, VideoEncoder,
+    OPENH264_FALLBACK_POLICY,
 };
 
 #[cfg(target_os = "macos")]
@@ -22,9 +26,11 @@ use std::ffi::c_char;
 pub struct MacOsVideoToolboxEncoder {
     #[cfg(target_os = "macos")]
     handle: *mut RxMacVtEncoderHandle,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     config: EncoderConfig,
     hardware_accelerated: bool,
     force_next_keyframe: bool,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     sequence: u64,
 }
 

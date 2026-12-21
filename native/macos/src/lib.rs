@@ -195,7 +195,9 @@ impl PlatformAdapter for MacOsPlatformAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
     use remotex_capture::{CapturedFrame, ColorSpace, PixelFormat};
+    #[cfg(target_os = "macos")]
     use remotex_video::{EncoderConfig, VideoDecoder, VideoEncoder};
 
     #[test]
