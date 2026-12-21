@@ -26,7 +26,7 @@ pub struct X11Capabilities {
 
 #[cfg(target_os = "linux")]
 pub fn probe_x11() -> X11Capabilities {
-    use x11rb::connection::Connection;
+    use x11rb::connection::{Connection, RequestConnection};
     use x11rb::protocol::{damage, randr, shm, xtest};
 
     let Ok((conn, screen_num)) = x11rb::connect(None) else {

@@ -74,7 +74,7 @@ impl SecureKeyStore for LinuxKeyStore {
                     ("account", account_s.as_str()),
                 ]);
                 let label = format!("{service_s}:{account_s}");
-                col.create_item(&label, attrs, secret_vec, true, "application/octet-stream")
+                col.create_item(&label, &attrs, secret_vec, true, "application/octet-stream")
                     .await
                     .map_err(|e| {
                         CoreError::KeyringUnavailable(format!("Secret store failed: {e}"))
@@ -103,7 +103,7 @@ impl SecureKeyStore for LinuxKeyStore {
                     ("service", service_s.as_str()),
                     ("account", account_s.as_str()),
                 ]);
-                let items = col.search_items(attrs).await.map_err(|e| {
+                let items = col.search_items(&attrs).await.map_err(|e| {
                     CoreError::KeyringUnavailable(format!("Secret lookup failed: {e}"))
                 })?;
                 let Some(item) = items.into_iter().next() else {
@@ -141,7 +141,7 @@ impl SecureKeyStore for LinuxKeyStore {
                     ("service", service_s.as_str()),
                     ("account", account_s.as_str()),
                 ]);
-                let items = col.search_items(attrs).await.map_err(|e| {
+                let items = col.search_items(&attrs).await.map_err(|e| {
                     CoreError::KeyringUnavailable(format!("Secret search failed: {e}"))
                 })?;
                 for item in items {

@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { execFile } from 'node:child_process';
 import { generateKeyPairSync, randomUUID, sign as cryptoSign, type KeyObject } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,7 +47,10 @@ import { SupabaseModule } from '../modules/supabase/supabase.module';
 import { SupabaseService } from '../modules/supabase/supabase.service';
 
 const execFileAsync = promisify(execFile);
-const REDIS_BIN = '/opt/homebrew/bin/redis-server';
+
+const REDIS_BIN = existsSync('/opt/homebrew/bin/redis-server')
+  ? '/opt/homebrew/bin/redis-server'
+  : 'redis-server';
 
 interface TestKeyPair {
   publicKeyB64: string;
