@@ -10,6 +10,7 @@ use crate::session_features::{
 use base64::engine::general_purpose::STANDARD as B64_STD;
 use base64::Engine as _;
 use bytes::Bytes;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use remotex_capture::{CaptureConfig, ScreenCapturer};
 use remotex_common::{OsKind, APP_VERSION};
 use remotex_core::{CoreError, CoreResult};
@@ -31,9 +32,11 @@ use remotex_transport::{
 };
 use remotex_video::{
     annexb_to_avcc_vcl, build_avcc_extradata, contains_idr_nalu, extract_sps_pps_from_annexb,
-    CongestionFramePacer, EncodedPacket, EncoderConfig, H264PacketFormat, VideoDecoder,
-    VideoEncoder,
 };
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use remotex_video::{CongestionFramePacer, EncoderConfig, VideoEncoder};
+#[cfg(target_os = "macos")]
+use remotex_video::{EncodedPacket, H264PacketFormat, VideoDecoder};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -1305,7 +1308,7 @@ impl NativeRuntimeState {
                 let _ = capturer.stop();
             }
             #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            let _ = (display_id, host_disp_media, frames_counter);
+            let _ = (display_id, host_disp_media, frames_counter, stop_host);
         });
 
         let mut tasks = self.session_tasks.lock().await;
@@ -1485,6 +1488,7 @@ impl NativeRuntimeState {
 
             let mut last_ping = Instant::now();
             let mut last_os_announce = Instant::now();
+            #[cfg(target_os = "macos")]
             let mut last_vid_snap = Instant::now();
             while !stop_vid.load(Ordering::Relaxed) {
                 if last_ping.elapsed() >= Duration::from_secs(1) {
