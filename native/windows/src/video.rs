@@ -78,28 +78,35 @@ mod win_impl {
         EncoderConfig, H264PacketFormat,
     };
     use std::mem::ManuallyDrop;
-    use std::time::Instant;
-    use windows::core::Interface;
+    use std::time::{Duration, Instant};
+    use windows::core::{Interface, HRESULT};
     use windows::Win32::Foundation::{VARIANT_BOOL, VARIANT_TRUE};
     use windows::Win32::Media::MediaFoundation::{
         eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Main, CODECAPI_AVEncCommonMeanBitRate,
         CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVGOPSize,
         CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, ICodecAPI, IMFActivate,
-        IMFMediaType, IMFSample, IMFTransform, MFCreateMediaType, MFCreateMemoryBuffer,
-        MFCreateSample, MFMediaType_Video, MFSampleExtension_CleanPoint, MFShutdown, MFStartup,
-        MFTEnumEx, MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
-        MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER,
-        MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
-        MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
-        MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO, MF_E_TRANSFORM_NEED_MORE_INPUT,
-        MF_E_TRANSFORM_STREAM_CHANGE, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
-        MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO,
-        MF_MT_SUBTYPE, MF_VERSION,
+        IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform, MFCreateMediaType,
+        MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Video, MFSampleExtension_CleanPoint,
+        MFShutdown, MFStartup, MFTEnumEx, MFVideoFormat_H264, MFVideoFormat_NV12,
+        MFVideoInterlace_Progressive, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE,
+        MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_COMMAND_FLUSH,
+        MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_END_OF_STREAM,
+        MFT_MESSAGE_NOTIFY_END_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM,
+        MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO,
+        MF_EVENT_FLAG_NO_WAIT, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE,
+        MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE,
+        MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
+        MF_TRANSFORM_ASYNC, MF_TRANSFORM_ASYNC_UNLOCK, MF_VERSION,
     };
     use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::{
         VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BOOL, VT_UI4,
     };
+
+    /// Frozen Windows Media Foundation ABI constants from `mfobjects.h` / `mferror.h`.
+    const ME_TRANSFORM_NEED_INPUT: u32 = 601;
+    const ME_TRANSFORM_HAVE_OUTPUT: u32 = 602;
+    const MF_E_NO_EVENTS_AVAILABLE_HR: HRESULT = HRESULT(0xC00D_3E80u32 as i32);
 
     fn variant_u32(val: u32) -> VARIANT {
         VARIANT {
@@ -132,10 +139,13 @@ mod win_impl {
 
     pub struct MfEncoderInner {
         transform: IMFTransform,
+        event_gen: Option<IMFMediaEventGenerator>,
+        pending_input_tokens: usize,
         codec_api: Option<ICodecAPI>,
         provides_samples: bool,
         output_buf_size: u32,
         pub hardware_accelerated: bool,
+        pub is_async: bool,
         pub hw_mft_count: usize,
         pub config: EncoderConfig,
         mf_started: bool,
@@ -159,67 +169,78 @@ mod win_impl {
                 MFStartup(MF_VERSION, 0)
                     .map_err(|e| CoreError::Internal(format!("MFStartup failed: {e}")))?;
 
-                let (transform, hw_count, is_hw) = match activate_h264_encoder(true) {
-                    Ok((t, count)) => (t, count, true),
-                    Err(_) => {
-                        let (t, _) = activate_h264_encoder(false).map_err(|e| {
-                            let _ = MFShutdown();
-                            CoreError::CapabilityUnavailable(format!(
-                                "No Windows Media Foundation H.264 encoder MFT available: {e}"
-                            ))
-                        })?;
-                        (t, 0, false)
+                let mut errors = Vec::new();
+
+                // 1. Prefer hardware H.264 encoder MFTs (properly unlocking async MFTs).
+                match activate_h264_candidates(true) {
+                    Ok((candidates, hw_count)) => {
+                        for transform in candidates {
+                            match try_init_candidate(transform, &config, hw_count, true) {
+                                Ok(inner) => return Ok(inner),
+                                Err(e) => {
+                                    eprintln!("[remotex-windows] HW H.264 MFT init failed: {e}");
+                                    errors.push(format!("HW: {e}"));
+                                }
+                            }
+                        }
                     }
-                };
-
-                let codec_api = transform.cast::<ICodecAPI>().ok();
-                if let Some(api) = codec_api.as_ref() {
-                    let _ = api.SetValue(&CODECAPI_AVLowLatencyMode, &variant_bool(true));
-                    let _ = api.SetValue(
-                        &CODECAPI_AVEncCommonRateControlMode,
-                        &variant_u32(eAVEncCommonRateControlMode_CBR.0 as u32),
-                    );
-                    let _ = api.SetValue(
-                        &CODECAPI_AVEncCommonMeanBitRate,
-                        &variant_u32(config.bitrate_bps),
-                    );
-                    let _ = api.SetValue(
-                        &CODECAPI_AVEncMPVGOPSize,
-                        &variant_u32(config.keyframe_interval_frames),
-                    );
+                    Err(e) => errors.push(format!("HW enum: {e}")),
                 }
 
-                if let Err(e) = configure_media_types(&transform, &config) {
-                    let _ = MFShutdown();
-                    return Err(e);
+                // 2. Fallback to built-in synchronous software H.264 encoder MFT.
+                match activate_h264_candidates(false) {
+                    Ok((candidates, _)) => {
+                        for transform in candidates {
+                            match try_init_candidate(transform, &config, 0, false) {
+                                Ok(inner) => return Ok(inner),
+                                Err(e) => {
+                                    eprintln!("[remotex-windows] SW H.264 MFT init failed: {e}");
+                                    errors.push(format!("SW: {e}"));
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => errors.push(format!("SW enum: {e}")),
                 }
 
-                let stream_info = transform.GetOutputStreamInfo(0).map_err(|e| {
-                    let _ = MFShutdown();
-                    CoreError::Internal(format!("GetOutputStreamInfo failed: {e}"))
-                })?;
-                let provides_samples =
-                    (stream_info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32)) != 0;
-                let output_buf_size = stream_info
-                    .cbSize
-                    .max((config.width * config.height).max(256 * 1024));
-
-                let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
-                let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
-
-                Ok(Self {
-                    transform,
-                    codec_api,
-                    provides_samples,
-                    output_buf_size,
-                    hardware_accelerated: is_hw,
-                    hw_mft_count: hw_count,
-                    config,
-                    mf_started: true,
-                    force_next_keyframe: true,
-                    sequence: 0,
-                })
+                let _ = MFShutdown();
+                Err(CoreError::CapabilityUnavailable(format!(
+                    "No usable Windows Media Foundation H.264 encoder MFT available ({})",
+                    errors.join("; ")
+                )))
             }
+        }
+
+        unsafe fn pump_async_events(
+            &mut self,
+            timestamp_us: u64,
+            started: Instant,
+        ) -> CoreResult<Option<EncodedPacket>> {
+            let Some(eg) = self.event_gen.clone() else {
+                return Ok(None);
+            };
+            let mut latest_pkt = None;
+            loop {
+                match eg.GetEvent(MF_EVENT_FLAG_NO_WAIT) {
+                    Ok(ev) => {
+                        let ev_type = ev.GetType().unwrap_or(0);
+                        if ev_type == ME_TRANSFORM_NEED_INPUT {
+                            self.pending_input_tokens = self.pending_input_tokens.saturating_add(1);
+                        } else if ev_type == ME_TRANSFORM_HAVE_OUTPUT {
+                            if let Ok(Some(pkt)) = self.drain_one_output(timestamp_us, started) {
+                                latest_pkt = Some(pkt);
+                            }
+                        }
+                    }
+                    Err(e) if e.code() == MF_E_NO_EVENTS_AVAILABLE_HR => break,
+                    Err(e) => {
+                        return Err(CoreError::Internal(format!(
+                            "Async MFT GetEvent failed: {e}"
+                        )));
+                    }
+                }
+            }
+            Ok(latest_pkt)
         }
 
         pub fn encode(&mut self, frame: &CapturedFrame) -> CoreResult<Option<EncodedPacket>> {
@@ -246,6 +267,26 @@ mod win_impl {
             let nv12_bytes = nv12_owned.as_deref().unwrap_or(&frame.data);
 
             unsafe {
+                let mut latest_pkt = None;
+
+                if self.event_gen.is_some() {
+                    if let Some(pkt) = self.pump_async_events(frame.timestamp_us, t0)? {
+                        latest_pkt = Some(pkt);
+                    }
+                    // Wait briefly for an METransformNeedInput token before feeding input.
+                    let wait_deadline = Instant::now() + Duration::from_millis(50);
+                    while self.pending_input_tokens == 0 && Instant::now() < wait_deadline {
+                        std::thread::sleep(Duration::from_millis(1));
+                        if let Some(pkt) = self.pump_async_events(frame.timestamp_us, t0)? {
+                            latest_pkt = Some(pkt);
+                        }
+                    }
+                    if self.pending_input_tokens == 0 {
+                        // Async encoder busy (backpressure); return any drained frame cleanly.
+                        return Ok(latest_pkt);
+                    }
+                }
+
                 if self.force_next_keyframe {
                     if let Some(api) = self.codec_api.as_ref() {
                         let _ = api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &variant_u32(1));
@@ -284,8 +325,20 @@ mod win_impl {
                     .ProcessInput(0, &sample, 0)
                     .map_err(|e| CoreError::Internal(format!("MFT ProcessInput failed: {e}")))?;
 
-                let pkt = self.drain_one_output(frame.timestamp_us, t0)?;
-                Ok(pkt)
+                if self.event_gen.is_some() {
+                    self.pending_input_tokens = self.pending_input_tokens.saturating_sub(1);
+                    let out_deadline = Instant::now() + Duration::from_millis(16);
+                    while latest_pkt.is_none() && Instant::now() < out_deadline {
+                        if let Some(pkt) = self.pump_async_events(frame.timestamp_us, t0)? {
+                            latest_pkt = Some(pkt);
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_micros(500));
+                    }
+                    Ok(latest_pkt)
+                } else {
+                    self.drain_one_output(frame.timestamp_us, t0)
+                }
             }
         }
 
@@ -294,7 +347,7 @@ mod win_impl {
             timestamp_us: u64,
             started: Instant,
         ) -> CoreResult<Option<EncodedPacket>> {
-            loop {
+            for _ in 0..4 {
                 let sample_opt: Option<IMFSample> = if self.provides_samples {
                     None
                 } else {
@@ -378,7 +431,16 @@ mod win_impl {
                     Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
                         let _ = ManuallyDrop::take(&mut output_buffers[0].pSample);
                         let _ = ManuallyDrop::take(&mut output_buffers[0].pEvents);
-                        configure_media_types(&self.transform, &self.config)?;
+                        if let Ok(new_out) = self.transform.GetOutputAvailableType(0, 0) {
+                            let _ = self.transform.SetOutputType(0, &new_out, 0);
+                        }
+                        if let Ok(info) = self.transform.GetOutputStreamInfo(0) {
+                            self.provides_samples =
+                                (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32)) != 0;
+                            self.output_buf_size = info
+                                .cbSize
+                                .max((self.config.width * self.config.height).max(256 * 1024));
+                        }
                         continue;
                     }
                     Err(e) => {
@@ -390,6 +452,7 @@ mod win_impl {
                     }
                 }
             }
+            Ok(None)
         }
 
         pub fn set_bitrate_bps(&mut self, bitrate_bps: u32) -> CoreResult<()> {
@@ -415,6 +478,7 @@ mod win_impl {
             unsafe {
                 let _ = self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
             }
+            self.pending_input_tokens = 0;
             Ok(Vec::new())
         }
     }
@@ -423,6 +487,12 @@ mod win_impl {
         fn drop(&mut self) {
             if self.mf_started {
                 unsafe {
+                    let _ = self
+                        .transform
+                        .ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+                    let _ = self
+                        .transform
+                        .ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
                     let _ = MFShutdown();
                 }
                 self.mf_started = false;
@@ -430,7 +500,87 @@ mod win_impl {
         }
     }
 
-    unsafe fn activate_h264_encoder(hardware: bool) -> CoreResult<(IMFTransform, usize)> {
+    unsafe fn try_init_candidate(
+        transform: IMFTransform,
+        config: &EncoderConfig,
+        hw_count: usize,
+        is_hw: bool,
+    ) -> CoreResult<MfEncoderInner> {
+        // Unlock asynchronous hardware MFTs per Microsoft spec (fixes 0xC00D6D77).
+        let is_async = match transform.GetAttributes() {
+            Ok(attrs) => {
+                let async_flag = attrs.GetUINT32(&MF_TRANSFORM_ASYNC).unwrap_or(0) != 0;
+                if async_flag {
+                    attrs
+                        .SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)
+                        .map_err(|e| {
+                            CoreError::Internal(format!("MF_TRANSFORM_ASYNC_UNLOCK failed: {e}"))
+                        })?;
+                }
+                async_flag
+            }
+            Err(_) => false,
+        };
+
+        let event_gen = if is_async {
+            Some(transform.cast::<IMFMediaEventGenerator>().map_err(|e| {
+                CoreError::Internal(format!(
+                    "Async MFT does not expose IMFMediaEventGenerator: {e}"
+                ))
+            })?)
+        } else {
+            None
+        };
+
+        let codec_api = transform.cast::<ICodecAPI>().ok();
+        if let Some(api) = codec_api.as_ref() {
+            let _ = api.SetValue(&CODECAPI_AVLowLatencyMode, &variant_bool(true));
+            let _ = api.SetValue(
+                &CODECAPI_AVEncCommonRateControlMode,
+                &variant_u32(eAVEncCommonRateControlMode_CBR.0 as u32),
+            );
+            let _ = api.SetValue(
+                &CODECAPI_AVEncCommonMeanBitRate,
+                &variant_u32(config.bitrate_bps),
+            );
+            let _ = api.SetValue(
+                &CODECAPI_AVEncMPVGOPSize,
+                &variant_u32(config.keyframe_interval_frames),
+            );
+        }
+
+        configure_media_types(&transform, config)?;
+
+        let stream_info = transform
+            .GetOutputStreamInfo(0)
+            .map_err(|e| CoreError::Internal(format!("GetOutputStreamInfo failed: {e}")))?;
+        let provides_samples =
+            (stream_info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32)) != 0;
+        let output_buf_size = stream_info
+            .cbSize
+            .max((config.width * config.height).max(256 * 1024));
+
+        let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+        let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+
+        Ok(MfEncoderInner {
+            transform,
+            event_gen,
+            pending_input_tokens: 0,
+            codec_api,
+            provides_samples,
+            output_buf_size,
+            hardware_accelerated: is_hw,
+            is_async,
+            hw_mft_count: hw_count,
+            config: config.clone(),
+            mf_started: true,
+            force_next_keyframe: true,
+            sequence: 0,
+        })
+    }
+
+    unsafe fn activate_h264_candidates(hardware: bool) -> CoreResult<(Vec<IMFTransform>, usize)> {
         let out_type = MFT_REGISTER_TYPE_INFO {
             guidMajorType: MFMediaType_Video,
             guidSubtype: MFVideoFormat_H264,
@@ -462,11 +612,10 @@ mod win_impl {
         }
 
         let slice = std::slice::from_raw_parts(activates, count as usize);
-        let mut chosen: Option<IMFTransform> = None;
+        let mut candidates = Vec::new();
         for act in slice.iter().flatten() {
             if let Ok(transform) = act.ActivateObject::<IMFTransform>() {
-                chosen = Some(transform);
-                break;
+                candidates.push(transform);
             }
         }
         for act in slice {
@@ -474,9 +623,12 @@ mod win_impl {
         }
         CoTaskMemFree(Some(activates.cast()));
 
-        chosen
-            .map(|t| (t, count as usize))
-            .ok_or_else(|| CoreError::Internal("Failed to activate H.264 MFT object".to_string()))
+        if candidates.is_empty() {
+            return Err(CoreError::Internal(
+                "Failed to activate any H.264 MFT object".to_string(),
+            ));
+        }
+        Ok((candidates, count as usize))
     }
 
     unsafe fn configure_media_types(
@@ -510,9 +662,15 @@ mod win_impl {
             .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
             .map_err(|e| CoreError::Internal(format!("SetUINT32 interlace(out) failed: {e}")))?;
         let _ = out_type.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main.0 as u32);
-        transform
-            .SetOutputType(0, &out_type, 0)
-            .map_err(|e| CoreError::Internal(format!("MFT SetOutputType failed: {e}")))?;
+        if let Err(first_err) = transform.SetOutputType(0, &out_type, 0) {
+            // Retry without explicit Main profile in case driver only supports Baseline/auto.
+            let _ = out_type.DeleteItem(&MF_MT_MPEG2_PROFILE);
+            transform.SetOutputType(0, &out_type, 0).map_err(|e| {
+                CoreError::Internal(format!(
+                    "MFT SetOutputType failed: {e} (with Main profile: {first_err})"
+                ))
+            })?;
+        }
 
         let in_type: IMFMediaType = MFCreateMediaType()
             .map_err(|e| CoreError::Internal(format!("MFCreateMediaType(in) failed: {e}")))?;
@@ -576,8 +734,8 @@ impl VideoEncoder for WindowsMfEncoder {
         {
             VideoCodecBackendInfo {
                 backend_name: format!(
-                    "Windows Media Foundation H.264 ({} HW MFT(s) discovered, active_hw={})",
-                    self.inner.hw_mft_count, self.inner.hardware_accelerated
+                    "Windows Media Foundation H.264 ({} HW MFT(s) discovered, active_hw={}, async={})",
+                    self.inner.hw_mft_count, self.inner.hardware_accelerated, self.inner.is_async
                 ),
                 hardware_accelerated: self.inner.hardware_accelerated,
                 verified_on_hardware: false,

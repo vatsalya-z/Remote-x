@@ -1247,6 +1247,7 @@ impl NativeRuntimeState {
                 };
                 let mut pacer = CongestionFramePacer::new(60, 192 * 1024);
                 let mut last_snap_write = Instant::now();
+                let mut consecutive_encode_errors: u32 = 0;
 
                 while !stop_host.load(Ordering::Relaxed) {
                     let desired_display = host_disp_media.load(Ordering::Relaxed);
@@ -1280,20 +1281,34 @@ impl NativeRuntimeState {
                             }
                             let fw = frame.width;
                             let fh = frame.height;
-                            if let Ok(Some(pkt)) = encoder.encode(&frame) {
-                                let enc_ms = pkt.encode_latency_us as f64 / 1000.0;
-                                let hw = pkt.hardware_accelerated;
-                                if pc_ans.send_video_packet(&pkt).await.is_ok() {
-                                    frames_counter.fetch_add(1, Ordering::Relaxed);
-                                    if last_snap_write.elapsed() >= Duration::from_millis(200) {
-                                        last_snap_write = Instant::now();
-                                        let mut s = snap_host.write().await;
-                                        s.video_width = fw;
-                                        s.video_height = fh;
-                                        s.encode_latency_ms = enc_ms;
-                                        s.encoder_hw_active = hw;
-                                        s.frames_dropped = pacer.total_dropped()
-                                            + capturer.status().frames_dropped_backpressure;
+                            match encoder.encode(&frame) {
+                                Ok(Some(pkt)) => {
+                                    consecutive_encode_errors = 0;
+                                    let enc_ms = pkt.encode_latency_us as f64 / 1000.0;
+                                    let hw = pkt.hardware_accelerated;
+                                    if pc_ans.send_video_packet(&pkt).await.is_ok() {
+                                        frames_counter.fetch_add(1, Ordering::Relaxed);
+                                        if last_snap_write.elapsed() >= Duration::from_millis(200) {
+                                            last_snap_write = Instant::now();
+                                            let mut s = snap_host.write().await;
+                                            s.video_width = fw;
+                                            s.video_height = fh;
+                                            s.encode_latency_ms = enc_ms;
+                                            s.encoder_hw_active = hw;
+                                            s.frames_dropped = pacer.total_dropped()
+                                                + capturer.status().frames_dropped_backpressure;
+                                        }
+                                    }
+                                }
+                                Ok(None) => {
+                                    consecutive_encode_errors = 0;
+                                }
+                                Err(err) => {
+                                    consecutive_encode_errors =
+                                        consecutive_encode_errors.saturating_add(1);
+                                    if consecutive_encode_errors >= 5 {
+                                        snap_host.write().await.last_error = Some(err.to_string());
+                                        break;
                                     }
                                 }
                             }
