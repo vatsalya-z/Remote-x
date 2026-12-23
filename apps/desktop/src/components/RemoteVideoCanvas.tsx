@@ -176,6 +176,10 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
     const decoderRef = useRef<VideoDecoder | null>(null);
     const lastAvccDescRef = useRef<Uint8Array | null>(null);
     const lastWebCodecsErrAtRef = useRef<number>(0);
+    const webCodecsErrCountRef = useRef<number>(0);
+    const lastQueueResetAtRef = useRef<number>(0);
+    const pendingFrameRef = useRef<VideoFrame | null>(null);
+    const renderRafRef = useRef<number | null>(null);
     const glStateRef = useRef<{
       gl: WebGL2RenderingContext;
       program: WebGLProgram;
@@ -326,6 +330,14 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
       }
 
       return () => {
+        if (renderRafRef.current !== null) {
+          cancelAnimationFrame(renderRafRef.current);
+          renderRafRef.current = null;
+        }
+        if (pendingFrameRef.current) {
+          pendingFrameRef.current.close();
+          pendingFrameRef.current = null;
+        }
         if (decoderRef.current) {
           try {
             decoderRef.current.close();
@@ -339,6 +351,14 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
     }, [onRendererSelected]);
 
     const closeDecoderOnly = () => {
+      if (renderRafRef.current !== null) {
+        cancelAnimationFrame(renderRafRef.current);
+        renderRafRef.current = null;
+      }
+      if (pendingFrameRef.current) {
+        pendingFrameRef.current.close();
+        pendingFrameRef.current = null;
+      }
       if (decoderRef.current) {
         try {
           decoderRef.current.close();
@@ -360,10 +380,17 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
 
     const handleTransientOrFallback = (reason: string) => {
       const now = performance.now();
-      // On a single dropped UDP packet, reset WebCodecs and ask for a fresh IDR keyframe first.
-      // Only fall back permanently to WebGL2 if errors repeat within 5 seconds.
-      if (onRequestKeyframe && now - lastWebCodecsErrAtRef.current > 5000) {
+      if (now - lastWebCodecsErrAtRef.current > 5000) {
+        webCodecsErrCountRef.current = 0;
+      }
+      // Allow up to 2 transient recoveries within 5 seconds (or spaced > 1.5s apart)
+      // before permanently falling back to WebGL2 NV12.
+      if (
+        onRequestKeyframe &&
+        (now - lastWebCodecsErrAtRef.current > 1500 || webCodecsErrCountRef.current < 2)
+      ) {
         lastWebCodecsErrAtRef.current = now;
+        webCodecsErrCountRef.current += 1;
         closeDecoderOnly();
         onRequestKeyframe();
         return;
@@ -395,21 +422,33 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
         try {
           const dec = new VideoDecoder({
             output(frame) {
-              const t0 = performance.now();
-              const activeCanvas = canvasRef.current;
-              if (activeCanvas) {
-                if (
-                  activeCanvas.width !== frame.displayWidth ||
-                  activeCanvas.height !== frame.displayHeight
-                ) {
-                  activeCanvas.width = frame.displayWidth;
-                  activeCanvas.height = frame.displayHeight;
-                }
-                const ctx = activeCanvas.getContext('2d');
-                ctx?.drawImage(frame, 0, 0, activeCanvas.width, activeCanvas.height);
+              if (pendingFrameRef.current) {
+                pendingFrameRef.current.close();
               }
-              frame.close();
-              recordRenderMs(performance.now() - t0);
+              pendingFrameRef.current = frame;
+              if (renderRafRef.current === null) {
+                renderRafRef.current = requestAnimationFrame(() => {
+                  renderRafRef.current = null;
+                  const f = pendingFrameRef.current;
+                  pendingFrameRef.current = null;
+                  if (!f) return;
+                  const t0 = performance.now();
+                  const activeCanvas = canvasRef.current;
+                  if (activeCanvas) {
+                    if (
+                      activeCanvas.width !== f.displayWidth ||
+                      activeCanvas.height !== f.displayHeight
+                    ) {
+                      activeCanvas.width = f.displayWidth;
+                      activeCanvas.height = f.displayHeight;
+                    }
+                    const ctx = activeCanvas.getContext('2d');
+                    ctx?.drawImage(f, 0, 0, activeCanvas.width, activeCanvas.height);
+                  }
+                  f.close();
+                  recordRenderMs(performance.now() - t0);
+                });
+              }
             },
             error(err) {
               handleTransientOrFallback(err.message || 'WebCodecs decode error');
@@ -438,6 +477,16 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
           triggerFallback(err instanceof Error ? err.message : 'WebCodecs reconfigure failed');
           return;
         }
+      }
+
+      if (decoderRef.current.decodeQueueSize >= 4 && !isKeyframe) {
+        closeDecoderOnly();
+        const now = performance.now();
+        if (onRequestKeyframe && now - lastQueueResetAtRef.current > 1000) {
+          lastQueueResetAtRef.current = now;
+          onRequestKeyframe();
+        }
+        return;
       }
 
       try {

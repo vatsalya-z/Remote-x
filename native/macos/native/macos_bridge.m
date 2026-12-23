@@ -489,6 +489,15 @@ struct RxMacVtEncoderHandle {
     bool hardware_accelerated;
 };
 
+static void rx_vt_apply_bitrate_limits(VTCompressionSessionRef session, uint32_t bitrate_bps) {
+    uint32_t clamped = bitrate_bps > 100000 ? bitrate_bps : 100000;
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(clamped));
+    uint32_t bytes_per_sec = (uint32_t)(((uint64_t)clamped * 12ULL) / 80ULL);
+    if (bytes_per_sec < 16384U) bytes_per_sec = 16384U;
+    CFArrayRef limits = (__bridge CFArrayRef)@[ @(bytes_per_sec), @(1.0) ];
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_DataRateLimits, limits);
+}
+
 static void rx_append_annexb_nalu(uint8_t **buf, size_t *len, size_t *cap, const uint8_t *nalu, size_t nalu_len) {
     size_t needed = *len + 4 + nalu_len;
     if (needed > *cap) {
@@ -644,7 +653,7 @@ RxMacVtEncoderHandle *rx_macos_vt_encoder_create(
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue);
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_MaxFrameDelayCount, (__bridge CFNumberRef)@0);
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_AutoLevel);
-    VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(bitrate_bps));
+    rx_vt_apply_bitrate_limits(handle->session, bitrate_bps);
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_ExpectedFrameRate, (__bridge CFNumberRef)@(target_fps > 0 ? target_fps : 60));
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_MaxKeyFrameInterval, (__bridge CFNumberRef)@(keyframe_interval_frames > 0 ? keyframe_interval_frames : 120));
 
@@ -777,12 +786,8 @@ int32_t rx_macos_vt_encoder_encode_nv12(
 
 int32_t rx_macos_vt_encoder_set_bitrate(RxMacVtEncoderHandle *handle, uint32_t bitrate_bps) {
     if (!handle || !handle->session) return -1;
-    OSStatus status = VTSessionSetProperty(
-        handle->session,
-        kVTCompressionPropertyKey_AverageBitRate,
-        (__bridge CFNumberRef)@(bitrate_bps)
-    );
-    return (int32_t)status;
+    rx_vt_apply_bitrate_limits(handle->session, bitrate_bps);
+    return 0;
 }
 
 void rx_macos_vt_encoded_output_free(RxMacEncodedOutput *pkt) {

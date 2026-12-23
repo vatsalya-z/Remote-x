@@ -168,6 +168,8 @@ pub struct WebRtcTransportSession {
     last_rtt_ms: Arc<RwLock<Option<f64>>>,
     jitter_ms_bits: Arc<AtomicU64>,
     rtp_packets_lost: Arc<AtomicU64>,
+    au_dropped_count: Arc<AtomicU64>,
+    last_reported_loss: Arc<AtomicU64>,
     video_bytes_sent: Arc<AtomicU64>,
     video_bytes_received: Arc<AtomicU64>,
     keyframe_requested: Arc<AtomicBool>,
@@ -281,6 +283,8 @@ impl WebRtcTransportSession {
         let last_rtt_ms = Arc::new(RwLock::new(None));
         let jitter_ms_bits = Arc::new(AtomicU64::new(0.0f64.to_bits()));
         let rtp_packets_lost = Arc::new(AtomicU64::new(0));
+        let au_dropped_count = Arc::new(AtomicU64::new(0));
+        let last_reported_loss = Arc::new(AtomicU64::new(0));
         let video_bytes_sent = Arc::new(AtomicU64::new(0));
         let video_bytes_received = Arc::new(AtomicU64::new(0));
         let keyframe_requested = Arc::new(AtomicBool::new(false));
@@ -369,6 +373,7 @@ impl WebRtcTransportSession {
             let au_cnt = Arc::clone(&video_aus_received);
             let rtp_cnt = Arc::clone(&rtp_packets_received);
             let lost_cnt = Arc::clone(&rtp_packets_lost);
+            let au_drop_cnt = Arc::clone(&au_dropped_count);
             let rx_bytes = Arc::clone(&video_bytes_received);
             let jitter_bits = Arc::clone(&jitter_ms_bits);
             pc.on_track(Box::new(move |track, _, _| {
@@ -376,6 +381,7 @@ impl WebRtcTransportSession {
                 let au_cnt = Arc::clone(&au_cnt);
                 let rtp_cnt = Arc::clone(&rtp_cnt);
                 let lost_cnt = Arc::clone(&lost_cnt);
+                let au_drop_cnt = Arc::clone(&au_drop_cnt);
                 let rx_bytes = Arc::clone(&rx_bytes);
                 let jitter_bits = Arc::clone(&jitter_bits);
                 Box::pin(async move {
@@ -410,7 +416,9 @@ impl WebRtcTransportSession {
                         let pkt: RtpPacket = rtp_pkt;
                         if let Some(au) = depkt.push_packet(&pkt) {
                             au_cnt.fetch_add(1, Ordering::Relaxed);
-                            let _ = au_tx.try_send((au, Instant::now()));
+                            if au_tx.try_send((au, Instant::now())).is_err() {
+                                au_drop_cnt.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
                     }
                 })
@@ -593,6 +601,8 @@ impl WebRtcTransportSession {
             last_rtt_ms,
             jitter_ms_bits,
             rtp_packets_lost,
+            au_dropped_count,
+            last_reported_loss,
             video_bytes_sent,
             video_bytes_received,
             keyframe_requested,
@@ -662,6 +672,25 @@ impl WebRtcTransportSession {
             .await
             .ok()
             .flatten()
+    }
+
+    pub fn try_recv_video_access_unit(&self) -> Option<(Vec<u8>, Instant)> {
+        self.video_au_rx
+            .try_lock()
+            .ok()
+            .and_then(|mut rx| rx.try_recv().ok())
+    }
+
+    pub fn take_video_loss_detected(&self) -> bool {
+        let total = self.rtp_packets_lost.load(Ordering::Relaxed)
+            + self.au_dropped_count.load(Ordering::Relaxed);
+        let prev = self.last_reported_loss.swap(total, Ordering::Relaxed);
+        total > prev
+    }
+
+    pub async fn is_relayed(&self) -> bool {
+        matches!(self.local_cand_type.read().await.as_deref(), Some("relay"))
+            || matches!(self.remote_cand_type.read().await.as_deref(), Some("relay"))
     }
 
     pub async fn recv_channel_message(&self, timeout: Duration) -> Option<IncomingChannelMessage> {

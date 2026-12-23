@@ -18,8 +18,25 @@ fn pack_u32_pair(high: u32, low: u32) -> u64 {
 }
 
 #[cfg(any(target_os = "windows", test))]
+const MAX_WINDOWS_ENCODE_WIDTH: u32 = 1280;
+
+#[cfg(any(target_os = "windows", test))]
 fn clamp_even_dimension(dim: u32) -> u32 {
     dim.max(2) & !1u32
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn compute_scaled_even_dimensions(src_w: u32, src_h: u32, max_width: u32) -> (u32, u32) {
+    let sw = src_w.max(2);
+    let sh = src_h.max(2);
+    if sw <= max_width {
+        return (clamp_even_dimension(sw), clamp_even_dimension(sh));
+    }
+    let scaled_h = (((sh as u64) * (max_width as u64)) / (sw as u64)).max(2) as u32;
+    (
+        clamp_even_dimension(max_width),
+        clamp_even_dimension(scaled_h),
+    )
 }
 
 pub fn probe_hardware_h264_mft_count() -> Option<usize> {
@@ -70,33 +87,38 @@ pub fn probe_hardware_h264_mft_count() -> Option<usize> {
 
 #[cfg(target_os = "windows")]
 mod win_impl {
-    use super::{clamp_even_dimension, pack_u32_pair};
+    use super::{
+        clamp_even_dimension, compute_scaled_even_dimensions, pack_u32_pair,
+        MAX_WINDOWS_ENCODE_WIDTH,
+    };
     use remotex_capture::{CapturedFrame, PixelFormat};
     use remotex_core::{CoreError, CoreResult};
     use remotex_video::{
-        bgra_to_nv12_bt709, contains_idr_nalu, extract_sps_pps_from_annexb, EncodedPacket,
-        EncoderConfig, H264PacketFormat,
+        bgra_downscale_to_nv12_bt709, contains_idr_nalu, extract_sps_pps_from_annexb,
+        EncodedPacket, EncoderConfig, H264PacketFormat,
     };
+    use std::collections::VecDeque;
     use std::mem::ManuallyDrop;
     use std::time::{Duration, Instant};
     use windows::core::{Interface, HRESULT};
     use windows::Win32::Foundation::{VARIANT_BOOL, VARIANT_TRUE};
     use windows::Win32::Media::MediaFoundation::{
         eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Main, CODECAPI_AVEncCommonMeanBitRate,
-        CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVGOPSize,
-        CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, ICodecAPI, IMFActivate,
-        IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform, MFCreateMediaType,
-        MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Video, MFSampleExtension_CleanPoint,
-        MFShutdown, MFStartup, MFTEnumEx, MFVideoFormat_H264, MFVideoFormat_NV12,
-        MFVideoInterlace_Progressive, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE,
-        MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_COMMAND_FLUSH,
-        MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_END_OF_STREAM,
-        MFT_MESSAGE_NOTIFY_END_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM,
-        MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO,
-        MF_EVENT_FLAG_NO_WAIT, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE,
-        MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE,
-        MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
-        MF_TRANSFORM_ASYNC, MF_TRANSFORM_ASYNC_UNLOCK, MF_VERSION,
+        CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount,
+        CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode,
+        ICodecAPI, IMFActivate, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform,
+        MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Video,
+        MFSampleExtension_CleanPoint, MFShutdown, MFStartup, MFTEnumEx, MFVideoFormat_H264,
+        MFVideoFormat_NV12, MFVideoInterlace_Progressive, MFT_CATEGORY_VIDEO_ENCODER,
+        MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT,
+        MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+        MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_END_STREAMING,
+        MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
+        MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO, MF_EVENT_FLAG_NO_WAIT,
+        MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_MT_AVG_BITRATE,
+        MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE,
+        MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC,
+        MF_TRANSFORM_ASYNC_UNLOCK, MF_VERSION,
     };
     use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::{
@@ -141,6 +163,7 @@ mod win_impl {
         transform: IMFTransform,
         event_gen: Option<IMFMediaEventGenerator>,
         pending_input_tokens: usize,
+        queued_outputs: VecDeque<EncodedPacket>,
         codec_api: Option<ICodecAPI>,
         provides_samples: bool,
         output_buf_size: u32,
@@ -215,11 +238,10 @@ mod win_impl {
             &mut self,
             timestamp_us: u64,
             started: Instant,
-        ) -> CoreResult<Option<EncodedPacket>> {
+        ) -> CoreResult<()> {
             let Some(eg) = self.event_gen.clone() else {
-                return Ok(None);
+                return Ok(());
             };
-            let mut latest_pkt = None;
             loop {
                 match eg.GetEvent(MF_EVENT_FLAG_NO_WAIT) {
                     Ok(ev) => {
@@ -228,7 +250,7 @@ mod win_impl {
                             self.pending_input_tokens = self.pending_input_tokens.saturating_add(1);
                         } else if ev_type == ME_TRANSFORM_HAVE_OUTPUT {
                             if let Ok(Some(pkt)) = self.drain_one_output(timestamp_us, started) {
-                                latest_pkt = Some(pkt);
+                                self.queued_outputs.push_back(pkt);
                             }
                         }
                     }
@@ -240,12 +262,12 @@ mod win_impl {
                     }
                 }
             }
-            Ok(latest_pkt)
+            Ok(())
         }
 
         pub fn encode(&mut self, frame: &CapturedFrame) -> CoreResult<Option<EncodedPacket>> {
-            let fw = clamp_even_dimension(frame.width);
-            let fh = clamp_even_dimension(frame.height);
+            let (fw, fh) =
+                compute_scaled_even_dimensions(frame.width, frame.height, MAX_WINDOWS_ENCODE_WIDTH);
             if fw != self.config.width || fh != self.config.height {
                 let mut next_cfg = self.config.clone();
                 next_cfg.width = fw;
@@ -257,33 +279,29 @@ mod win_impl {
             let t0 = Instant::now();
             let nv12_owned = match frame.pixel_format {
                 PixelFormat::Nv12 => None,
-                PixelFormat::Bgra8 => Some(bgra_to_nv12_bt709(
+                PixelFormat::Bgra8 => Some(bgra_downscale_to_nv12_bt709(
                     &frame.data,
+                    frame.width,
+                    frame.height,
+                    frame.stride_y_or_bgra,
                     self.config.width,
                     self.config.height,
-                    frame.stride_y_or_bgra,
                 )?),
             };
             let nv12_bytes = nv12_owned.as_deref().unwrap_or(&frame.data);
 
             unsafe {
-                let mut latest_pkt = None;
-
                 if self.event_gen.is_some() {
-                    if let Some(pkt) = self.pump_async_events(frame.timestamp_us, t0)? {
-                        latest_pkt = Some(pkt);
-                    }
+                    self.pump_async_events(frame.timestamp_us, t0)?;
                     // Wait briefly for an METransformNeedInput token before feeding input.
                     let wait_deadline = Instant::now() + Duration::from_millis(50);
                     while self.pending_input_tokens == 0 && Instant::now() < wait_deadline {
                         std::thread::sleep(Duration::from_millis(1));
-                        if let Some(pkt) = self.pump_async_events(frame.timestamp_us, t0)? {
-                            latest_pkt = Some(pkt);
-                        }
+                        self.pump_async_events(frame.timestamp_us, t0)?;
                     }
                     if self.pending_input_tokens == 0 {
-                        // Async encoder busy (backpressure); return any drained frame cleanly.
-                        return Ok(latest_pkt);
+                        // Async encoder busy (backpressure); return oldest queued frame in FIFO order.
+                        return Ok(self.queued_outputs.pop_front());
                     }
                 }
 
@@ -327,15 +345,14 @@ mod win_impl {
 
                 if self.event_gen.is_some() {
                     self.pending_input_tokens = self.pending_input_tokens.saturating_sub(1);
-                    let out_deadline = Instant::now() + Duration::from_millis(16);
-                    while latest_pkt.is_none() && Instant::now() < out_deadline {
-                        if let Some(pkt) = self.pump_async_events(frame.timestamp_us, t0)? {
-                            latest_pkt = Some(pkt);
-                            break;
+                    let out_deadline = Instant::now() + Duration::from_millis(12);
+                    while self.queued_outputs.is_empty() && Instant::now() < out_deadline {
+                        self.pump_async_events(frame.timestamp_us, t0)?;
+                        if self.queued_outputs.is_empty() {
+                            std::thread::sleep(Duration::from_micros(500));
                         }
-                        std::thread::sleep(Duration::from_micros(500));
                     }
-                    Ok(latest_pkt)
+                    Ok(self.queued_outputs.pop_front())
                 } else {
                     self.drain_one_output(frame.timestamp_us, t0)
                 }
@@ -479,6 +496,7 @@ mod win_impl {
                 let _ = self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
             }
             self.pending_input_tokens = 0;
+            self.queued_outputs.clear();
             Ok(Vec::new())
         }
     }
@@ -535,6 +553,7 @@ mod win_impl {
         let codec_api = transform.cast::<ICodecAPI>().ok();
         if let Some(api) = codec_api.as_ref() {
             let _ = api.SetValue(&CODECAPI_AVLowLatencyMode, &variant_bool(true));
+            let _ = api.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &variant_u32(0));
             let _ = api.SetValue(
                 &CODECAPI_AVEncCommonRateControlMode,
                 &variant_u32(eAVEncCommonRateControlMode_CBR.0 as u32),
@@ -567,6 +586,7 @@ mod win_impl {
             transform,
             event_gen,
             pending_input_tokens: 0,
+            queued_outputs: VecDeque::new(),
             codec_api,
             provides_samples,
             output_buf_size,
@@ -817,6 +837,22 @@ mod tests {
         assert_eq!(clamp_even_dimension(1367), 1366);
         assert_eq!(clamp_even_dimension(1), 2);
         assert_eq!(clamp_even_dimension(1440), 1440);
+    }
+
+    #[test]
+    fn scales_windows_capture_dimensions_to_even_max_width() {
+        assert_eq!(
+            compute_scaled_even_dimensions(2560, 1440, MAX_WINDOWS_ENCODE_WIDTH),
+            (1280, 720)
+        );
+        assert_eq!(
+            compute_scaled_even_dimensions(1920, 1080, MAX_WINDOWS_ENCODE_WIDTH),
+            (1280, 720)
+        );
+        assert_eq!(
+            compute_scaled_even_dimensions(1024, 768, MAX_WINDOWS_ENCODE_WIDTH),
+            (1024, 768)
+        );
     }
 
     #[cfg(not(target_os = "windows"))]

@@ -163,6 +163,98 @@ pub fn bgra_to_nv12_bt709(
     Ok(out)
 }
 
+/// Converts (and downscales if larger) packed 32-bit BGRA frames into studio-swing
+/// BT.709 NV12 in a single integer-mapped pass.
+pub fn bgra_downscale_to_nv12_bt709(
+    bgra: &[u8],
+    src_w: u32,
+    src_h: u32,
+    src_stride: usize,
+    dst_w: u32,
+    dst_h: u32,
+) -> CoreResult<Vec<u8>> {
+    if src_w == 0 || src_h == 0 {
+        return Err(CoreError::InvalidInput(
+            "BGRA source dimensions must be non-zero".to_string(),
+        ));
+    }
+    if dst_w == 0 || dst_h == 0 || !dst_w.is_multiple_of(2) || !dst_h.is_multiple_of(2) {
+        return Err(CoreError::InvalidInput(
+            "NV12 destination dimensions must be non-zero and even".to_string(),
+        ));
+    }
+    let min_src_stride = src_w as usize * 4;
+    if src_stride < min_src_stride {
+        return Err(CoreError::InvalidInput(
+            "BGRA source stride is smaller than src_w * 4".to_string(),
+        ));
+    }
+    if bgra.len() < src_stride * (src_h as usize - 1) + min_src_stride {
+        return Err(CoreError::InvalidInput(
+            "BGRA buffer length is smaller than required source dimensions".to_string(),
+        ));
+    }
+    if src_w == dst_w && src_h == dst_h {
+        return bgra_to_nv12_bt709(bgra, dst_w, dst_h, src_stride);
+    }
+
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let y_size = dw * dh;
+    let uv_size = y_size / 2;
+    let mut out = vec![0u8; y_size + uv_size];
+    let (y_plane, uv_plane) = out.split_at_mut(y_size);
+
+    for row in 0..dh {
+        let sy = (row * sh) / dh;
+        let src_row = &bgra[sy * src_stride..sy * src_stride + min_src_stride];
+        let y_row = &mut y_plane[row * dw..(row + 1) * dw];
+        for (col, out_y) in y_row.iter_mut().enumerate().take(dw) {
+            let sx = (col * sw) / dw;
+            let px = sx * 4;
+            let b = i32::from(src_row[px]);
+            let g = i32::from(src_row[px + 1]);
+            let r = i32::from(src_row[px + 2]);
+            let y = 16 + ((47 * r + 157 * g + 16 * b + 128) >> 8);
+            *out_y = y.clamp(16, 235) as u8;
+        }
+    }
+
+    for row_pair in 0..(dh / 2) {
+        let sy0 = ((row_pair * 2) * sh) / dh;
+        let sy1 = ((row_pair * 2 + 1) * sh) / dh;
+        let s0 = &bgra[sy0 * src_stride..sy0 * src_stride + min_src_stride];
+        let s1 = &bgra[sy1 * src_stride..sy1 * src_stride + min_src_stride];
+        let uv_row = &mut uv_plane[row_pair * dw..(row_pair + 1) * dw];
+        for col_pair in 0..(dw / 2) {
+            let sx0 = ((col_pair * 2) * sw) / dw;
+            let sx1 = ((col_pair * 2 + 1) * sw) / dw;
+            let p0 = sx0 * 4;
+            let p1 = sx1 * 4;
+            let b = (i32::from(s0[p0]) + i32::from(s0[p1]) + i32::from(s1[p0]) + i32::from(s1[p1]))
+                >> 2;
+            let g = (i32::from(s0[p0 + 1])
+                + i32::from(s0[p1 + 1])
+                + i32::from(s1[p0 + 1])
+                + i32::from(s1[p1 + 1]))
+                >> 2;
+            let r = (i32::from(s0[p0 + 2])
+                + i32::from(s0[p1 + 2])
+                + i32::from(s1[p0 + 2])
+                + i32::from(s1[p1 + 2]))
+                >> 2;
+            let u = 128 + ((-26 * r - 86 * g + 112 * b + 128) >> 8);
+            let v = 128 + ((112 * r - 102 * g - 10 * b + 128) >> 8);
+            uv_row[col_pair * 2] = u.clamp(16, 240) as u8;
+            uv_row[col_pair * 2 + 1] = v.clamp(16, 240) as u8;
+        }
+    }
+
+    Ok(out)
+}
+
 /// Converts length-prefixed AVCC H.264 NAL units into Annex-B (`00 00 00 01` start codes),
 /// optionally prepending SPS and PPS parameter sets (e.g., before an IDR keyframe).
 pub fn avcc_to_annexb(
@@ -356,6 +448,10 @@ impl CongestionFramePacer {
         true
     }
 
+    pub fn set_target_fps(&mut self, target_fps: u32) {
+        self.min_frame_interval_us = 1_000_000 / target_fps.max(1) as u64;
+    }
+
     pub fn take_keyframe_needed(&mut self) -> bool {
         let needed = self.keyframe_needed;
         self.keyframe_needed = false;
@@ -429,5 +525,26 @@ mod tests {
         assert!(pacer.take_keyframe_needed());
         assert!(pacer.should_encode(160_000, 1024));
         assert_eq!(pacer.total_dropped(), 4);
+    }
+
+    #[test]
+    fn bgra_downscale_to_nv12_handles_4x4_to_2x2_white() {
+        let bgra = [255u8, 255, 255, 255].repeat(4 * 4);
+        let nv12 = bgra_downscale_to_nv12_bt709(&bgra, 4, 4, 16, 2, 2).expect("downscale");
+        assert_eq!(nv12.len(), 2 * 2 + 2);
+        assert_eq!(nv12[0], 235);
+        assert_eq!(nv12[4], 128);
+        assert_eq!(nv12[5], 128);
+        assert!(bgra_downscale_to_nv12_bt709(&bgra, 4, 4, 16, 3, 2).is_err());
+    }
+
+    #[test]
+    fn congestion_pacer_updates_target_fps_dynamically() {
+        let mut pacer = CongestionFramePacer::new(60, 64 * 1024);
+        assert!(pacer.should_encode(0, 0));
+        assert!(pacer.should_encode(20_000, 0));
+        pacer.set_target_fps(15); // interval ~66.6ms
+        assert!(!pacer.should_encode(40_000, 0));
+        assert!(pacer.should_encode(90_000, 0));
     }
 }

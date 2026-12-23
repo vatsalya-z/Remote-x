@@ -183,6 +183,39 @@ impl BoundedFrameQueue {
         }
     }
 
+    pub fn pop_latest_timeout(&self, timeout: Duration) -> CoreResult<Option<CapturedFrame>> {
+        let (lock, cvar) = &*self.inner;
+        let mut guard = lock
+            .lock()
+            .map_err(|_| CoreError::Internal("BoundedFrameQueue lock poisoned".to_string()))?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(latest) = guard.frames.pop_back() {
+                let stale = guard.frames.len() as u64;
+                if stale > 0 {
+                    guard.frames.clear();
+                    guard.frames_dropped_backpressure =
+                        guard.frames_dropped_backpressure.saturating_add(stale);
+                }
+                return Ok(Some(latest));
+            }
+            if guard.closed {
+                return Ok(None);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(None);
+            }
+            let (next_guard, wait_res) = cvar
+                .wait_timeout(guard, remaining)
+                .map_err(|_| CoreError::Internal("BoundedFrameQueue wait poisoned".to_string()))?;
+            guard = next_guard;
+            if wait_res.timed_out() && guard.frames.is_empty() {
+                return Ok(None);
+            }
+        }
+    }
+
     pub fn reopen(&self) {
         let (lock, _) = &*self.inner;
         if let Ok(mut guard) = lock.lock() {
@@ -517,6 +550,37 @@ mod tests {
             .expect("some b");
         assert_eq!(f_a.sequence, 2);
         assert_eq!(f_b.sequence, 3);
+    }
+
+    #[test]
+    fn bounded_frame_queue_pop_latest_drops_stale_frames() {
+        let queue = BoundedFrameQueue::new(4);
+        let mk = |seq: u64| CapturedFrame {
+            display_id: 1,
+            width: 2,
+            height: 2,
+            pixel_format: PixelFormat::Nv12,
+            color_space: ColorSpace::Bt709,
+            stride_y_or_bgra: 2,
+            stride_uv: 2,
+            data: vec![0; 6],
+            timestamp_us: seq * 16_666,
+            sequence: seq,
+            rotation_degrees: 0,
+            capture_latency_us: 100,
+        };
+        assert!(queue.push_frame(mk(1)));
+        assert!(queue.push_frame(mk(2)));
+        let latest = queue
+            .pop_latest_timeout(Duration::from_millis(10))
+            .expect("pop latest")
+            .expect("some latest");
+        assert_eq!(latest.sequence, 2);
+        assert_eq!(queue.status(true, Some(1)).frames_dropped_backpressure, 1);
+        assert!(queue
+            .pop_latest_timeout(Duration::from_millis(5))
+            .expect("empty")
+            .is_none());
     }
 
     #[test]

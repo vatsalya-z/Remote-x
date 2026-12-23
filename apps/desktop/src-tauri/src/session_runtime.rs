@@ -1224,9 +1224,9 @@ impl NativeRuntimeState {
                 let enc_cfg = EncoderConfig {
                     width: 1440,
                     height: 900,
-                    target_fps: 60,
-                    bitrate_bps: 4_500_000,
-                    keyframe_interval_frames: 120,
+                    target_fps: 30,
+                    bitrate_bps: 2_000_000,
+                    keyframe_interval_frames: 60,
                 };
                 #[cfg(target_os = "macos")]
                 let mut encoder =
@@ -1245,11 +1245,40 @@ impl NativeRuntimeState {
                         return;
                     }
                 };
-                let mut pacer = CongestionFramePacer::new(60, 192 * 1024);
+                let mut pacer = CongestionFramePacer::new(30, 128 * 1024);
                 let mut last_snap_write = Instant::now();
+                let mut last_adapt = Instant::now();
+                let mut current_bitrate: u32 = 2_000_000;
+                let mut current_fps: u32 = 30;
+                let mut slow_send_streak: u32 = 0;
+                let mut simulated_queue_bytes: usize = 0;
                 let mut consecutive_encode_errors: u32 = 0;
 
                 while !stop_host.load(Ordering::Relaxed) {
+                    if last_adapt.elapsed() >= Duration::from_secs(1) {
+                        last_adapt = Instant::now();
+                        let st = pc_ans.stats().await;
+                        let relayed = pc_ans.is_relayed().await;
+                        let rtt = st.rtt_ms.unwrap_or(50.0);
+                        let (next_fps, next_bps) = if slow_send_streak >= 2 || rtt > 180.0 {
+                            (15u32, 750_000u32)
+                        } else if relayed || rtt > 90.0 {
+                            (24u32, 1_400_000u32)
+                        } else if rtt > 35.0 {
+                            (30u32, 2_200_000u32)
+                        } else {
+                            (60u32, 3_500_000u32)
+                        };
+                        if next_bps != current_bitrate {
+                            let _ = encoder.set_bitrate_bps(next_bps);
+                            current_bitrate = next_bps;
+                        }
+                        if next_fps != current_fps {
+                            pacer.set_target_fps(next_fps);
+                            current_fps = next_fps;
+                        }
+                    }
+
                     let desired_display = host_disp_media.load(Ordering::Relaxed);
                     if desired_display != current_display_id {
                         let _ = capturer.stop();
@@ -1273,7 +1302,9 @@ impl NativeRuntimeState {
 
                     match capturer.next_frame(Duration::from_millis(25)) {
                         Ok(Some(frame)) => {
-                            if !pacer.should_encode(frame.timestamp_us, 0) {
+                            if !pacer.should_encode(frame.timestamp_us, simulated_queue_bytes) {
+                                simulated_queue_bytes =
+                                    simulated_queue_bytes.saturating_sub(64 * 1024);
                                 continue;
                             }
                             if pacer.take_keyframe_needed() {
@@ -1286,7 +1317,17 @@ impl NativeRuntimeState {
                                     consecutive_encode_errors = 0;
                                     let enc_ms = pkt.encode_latency_us as f64 / 1000.0;
                                     let hw = pkt.hardware_accelerated;
-                                    if pc_ans.send_video_packet(&pkt).await.is_ok() {
+                                    let send_t0 = Instant::now();
+                                    let send_ok = pc_ans.send_video_packet(&pkt).await.is_ok();
+                                    let send_ms = send_t0.elapsed().as_millis();
+                                    if send_ms >= 25 {
+                                        slow_send_streak = slow_send_streak.saturating_add(1);
+                                        simulated_queue_bytes = 256 * 1024;
+                                    } else {
+                                        slow_send_streak = slow_send_streak.saturating_sub(1);
+                                        simulated_queue_bytes = 0;
+                                    }
+                                    if send_ok {
                                         frames_counter.fetch_add(1, Ordering::Relaxed);
                                         if last_snap_write.elapsed() >= Duration::from_millis(200) {
                                             last_snap_write = Instant::now();
@@ -1503,8 +1544,11 @@ impl NativeRuntimeState {
 
             let mut last_ping = Instant::now();
             let mut last_os_announce = Instant::now();
+            let mut last_pli_sent = Instant::now() - Duration::from_secs(2);
             #[cfg(target_os = "macos")]
             let mut last_vid_snap = Instant::now();
+            #[cfg(target_os = "macos")]
+            let mut last_nv12_ipc_send = Instant::now() - Duration::from_millis(50);
             while !stop_vid.load(Ordering::Relaxed) {
                 if last_ping.elapsed() >= Duration::from_secs(1) {
                     last_ping = Instant::now();
@@ -1519,98 +1563,128 @@ impl NativeRuntimeState {
                         )
                         .await;
                 }
-                let Some((au, _)) = pc_vid
+                if pc_vid.take_video_loss_detected()
+                    && last_pli_sent.elapsed() >= Duration::from_millis(700)
+                {
+                    let _ = pc_vid.send_keyframe_request().await;
+                    last_pli_sent = Instant::now();
+                }
+                let Some((first_au, _)) = pc_vid
                     .recv_video_access_unit(Duration::from_millis(200))
                     .await
                 else {
                     continue;
                 };
 
-                let (obs_sps, obs_pps) = extract_sps_pps_from_annexb(&au);
-                if let Some(s) = obs_sps {
-                    *sps_slot.lock().await = Some(s);
-                }
-                if let Some(p) = obs_pps {
-                    *pps_slot.lock().await = Some(p);
-                }
-                let is_idr = contains_idr_nalu(&au);
-
-                let chan_opt = chan_slot.lock().await.clone();
-                let Some((mode, chan)) = chan_opt else {
-                    continue;
-                };
-
-                if mode == "webcodecs" {
-                    let avcc_vcl = annexb_to_avcc_vcl(&au);
-                    if avcc_vcl.is_empty() {
-                        continue;
-                    }
-                    let extradata = if is_idr {
-                        let s = sps_slot.lock().await.clone();
-                        let p = pps_slot.lock().await.clone();
-                        match (s, p) {
-                            (Some(sps), Some(pps)) => {
-                                build_avcc_extradata(&sps, &pps).unwrap_or_default()
-                            }
-                            _ => Vec::new(),
-                        }
-                    } else {
-                        Vec::new()
-                    };
-                    let mut buf = Vec::with_capacity(18 + extradata.len() + avcc_vcl.len());
-                    buf.extend_from_slice(b"RXV1");
-                    buf.push(1); // kind=1 => AVCC WebCodecs
-                    buf.push(u8::from(is_idr));
-                    buf.extend_from_slice(&0u16.to_be_bytes());
-                    buf.extend_from_slice(&0u16.to_be_bytes());
-                    let ts_us = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_micros() as u64;
-                    buf.extend_from_slice(&ts_us.to_be_bytes());
-                    buf.extend_from_slice(&(extradata.len() as u16).to_be_bytes());
-                    buf.extend_from_slice(&extradata);
-                    buf.extend_from_slice(&avcc_vcl);
-                    let _ = chan.send(IpcBinaryResponse::new(buf));
-                    frames_counter.fetch_add(1, Ordering::Relaxed);
+                // Drain any additional buffered AUs; jump straight to the newest IDR if present.
+                let mut batch = vec![first_au];
+                let mut newest_idr_idx = if contains_idr_nalu(&batch[0]) {
+                    Some(0usize)
                 } else {
-                    #[cfg(target_os = "macos")]
-                    if let Some(dec) = vt_dec.as_mut() {
-                        let pkt = EncodedPacket {
-                            data: au,
-                            format: H264PacketFormat::AnnexB,
-                            is_keyframe: is_idr,
-                            timestamp_us: 0,
-                            sequence: 0,
-                            sps: None,
-                            pps: None,
-                            encode_latency_us: 0,
-                            hardware_accelerated: false,
+                    None
+                };
+                while let Some((newer_au, _)) = pc_vid.try_recv_video_access_unit() {
+                    if contains_idr_nalu(&newer_au) {
+                        newest_idr_idx = Some(batch.len());
+                    }
+                    batch.push(newer_au);
+                }
+                let start_idx = newest_idr_idx.unwrap_or(0);
+
+                for au in batch.into_iter().skip(start_idx) {
+                    let (obs_sps, obs_pps) = extract_sps_pps_from_annexb(&au);
+                    if let Some(s) = obs_sps {
+                        *sps_slot.lock().await = Some(s);
+                    }
+                    if let Some(p) = obs_pps {
+                        *pps_slot.lock().await = Some(p);
+                    }
+                    let is_idr = contains_idr_nalu(&au);
+
+                    let chan_opt = chan_slot.lock().await.clone();
+                    let Some((mode, chan)) = chan_opt else {
+                        continue;
+                    };
+
+                    if mode == "webcodecs" {
+                        let avcc_vcl = annexb_to_avcc_vcl(&au);
+                        if avcc_vcl.is_empty() {
+                            continue;
+                        }
+                        let extradata = if is_idr {
+                            let s = sps_slot.lock().await.clone();
+                            let p = pps_slot.lock().await.clone();
+                            match (s, p) {
+                                (Some(sps), Some(pps)) => {
+                                    build_avcc_extradata(&sps, &pps).unwrap_or_default()
+                                }
+                                _ => Vec::new(),
+                            }
+                        } else {
+                            Vec::new()
                         };
-                        if let Ok(Some(frame)) = dec.decode(&pkt) {
-                            let dec_ms = frame.decode_latency_us as f64 / 1000.0;
-                            let mut buf = Vec::with_capacity(14 + frame.data.len());
-                            buf.extend_from_slice(b"RXV1");
-                            buf.push(2); // kind=2 => decoded NV12 for WebGL2
-                            buf.push(u8::from(frame.hardware_accelerated));
-                            buf.extend_from_slice(&(frame.width as u16).to_be_bytes());
-                            buf.extend_from_slice(&(frame.height as u16).to_be_bytes());
-                            buf.extend_from_slice(&(frame.decode_latency_us as u32).to_be_bytes());
-                            buf.extend_from_slice(&frame.data);
-                            let _ = chan.send(IpcBinaryResponse::new(buf));
-                            frames_counter.fetch_add(1, Ordering::Relaxed);
-                            if last_vid_snap.elapsed() >= Duration::from_millis(200) {
-                                last_vid_snap = Instant::now();
-                                let mut s = snap_vid.write().await;
-                                s.video_width = frame.width;
-                                s.video_height = frame.height;
-                                s.decode_latency_ms = dec_ms;
-                                s.decoder_hw_active = frame.hardware_accelerated;
+                        let mut buf = Vec::with_capacity(18 + extradata.len() + avcc_vcl.len());
+                        buf.extend_from_slice(b"RXV1");
+                        buf.push(1); // kind=1 => AVCC WebCodecs
+                        buf.push(u8::from(is_idr));
+                        buf.extend_from_slice(&0u16.to_be_bytes());
+                        buf.extend_from_slice(&0u16.to_be_bytes());
+                        let ts_us = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_micros() as u64;
+                        buf.extend_from_slice(&ts_us.to_be_bytes());
+                        buf.extend_from_slice(&(extradata.len() as u16).to_be_bytes());
+                        buf.extend_from_slice(&extradata);
+                        buf.extend_from_slice(&avcc_vcl);
+                        let _ = chan.send(IpcBinaryResponse::new(buf));
+                        frames_counter.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        #[cfg(target_os = "macos")]
+                        if let Some(dec) = vt_dec.as_mut() {
+                            let pkt = EncodedPacket {
+                                data: au,
+                                format: H264PacketFormat::AnnexB,
+                                is_keyframe: is_idr,
+                                timestamp_us: 0,
+                                sequence: 0,
+                                sps: None,
+                                pps: None,
+                                encode_latency_us: 0,
+                                hardware_accelerated: false,
+                            };
+                            if let Ok(Some(frame)) = dec.decode(&pkt) {
+                                // Always decode to preserve reference state, but cap uncompressed NV12 IPC at ~30 FPS.
+                                if last_nv12_ipc_send.elapsed() < Duration::from_millis(33) {
+                                    continue;
+                                }
+                                last_nv12_ipc_send = Instant::now();
+                                let dec_ms = frame.decode_latency_us as f64 / 1000.0;
+                                let mut buf = Vec::with_capacity(14 + frame.data.len());
+                                buf.extend_from_slice(b"RXV1");
+                                buf.push(2); // kind=2 => decoded NV12 for WebGL2
+                                buf.push(u8::from(frame.hardware_accelerated));
+                                buf.extend_from_slice(&(frame.width as u16).to_be_bytes());
+                                buf.extend_from_slice(&(frame.height as u16).to_be_bytes());
+                                buf.extend_from_slice(
+                                    &(frame.decode_latency_us as u32).to_be_bytes(),
+                                );
+                                buf.extend_from_slice(&frame.data);
+                                let _ = chan.send(IpcBinaryResponse::new(buf));
+                                frames_counter.fetch_add(1, Ordering::Relaxed);
+                                if last_vid_snap.elapsed() >= Duration::from_millis(200) {
+                                    last_vid_snap = Instant::now();
+                                    let mut s = snap_vid.write().await;
+                                    s.video_width = frame.width;
+                                    s.video_height = frame.height;
+                                    s.decode_latency_ms = dec_ms;
+                                    s.decoder_hw_active = frame.hardware_accelerated;
+                                }
                             }
                         }
+                        #[cfg(not(target_os = "macos"))]
+                        let _ = (chan, is_idr);
                     }
-                    #[cfg(not(target_os = "macos"))]
-                    let _ = (chan, is_idr);
                 }
             }
         });

@@ -318,7 +318,7 @@ impl ScreenCapturer for WindowsScreenCapturer {
     }
 
     fn next_frame(&mut self, timeout: Duration) -> CoreResult<Option<CapturedFrame>> {
-        self.queue.pop_frame_timeout(timeout)
+        self.queue.pop_latest_timeout(timeout)
     }
 
     fn status(&self) -> CaptureStatus {
