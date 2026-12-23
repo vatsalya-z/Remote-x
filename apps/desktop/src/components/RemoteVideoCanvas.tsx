@@ -448,8 +448,15 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
                       activeCanvas.width = f.displayWidth;
                       activeCanvas.height = f.displayHeight;
                     }
-                    const ctx = activeCanvas.getContext('2d');
-                    ctx?.drawImage(f, 0, 0, activeCanvas.width, activeCanvas.height);
+                    const ctx = activeCanvas.getContext('2d', {
+                      alpha: false,
+                      desynchronized: true,
+                    });
+                    if (ctx) {
+                      ctx.imageSmoothingEnabled = true;
+                      ctx.imageSmoothingQuality = 'high';
+                      ctx.drawImage(f, 0, 0, activeCanvas.width, activeCanvas.height);
+                    }
                   }
                   f.close();
                   recordRenderMs(performance.now() - t0);

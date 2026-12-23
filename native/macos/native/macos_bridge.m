@@ -402,10 +402,10 @@ RxMacCapturerHandle *rx_macos_capturer_start(
                 cap_h = ph;
             }
         }
-        // Cap Retina capture width to 1440 to cut pixel copy/Wi-Fi payload ~44% while staying crisp on 8 GB Macs.
-        if (cap_w > 1440 && cap_h > 0) {
-            cap_h = (uint32_t)(((double)cap_h * 1440.0) / (double)cap_w);
-            cap_w = 1440;
+        // Cap Retina capture width to 1920 for crisp native 1080p HD while keeping memory bounded on 8 GB Macs.
+        if (cap_w > 1920 && cap_h > 0) {
+            cap_h = (uint32_t)(((double)cap_h * 1920.0) / (double)cap_w);
+            cap_w = 1920;
         }
         cap_w &= ~1u;
         cap_h &= ~1u;

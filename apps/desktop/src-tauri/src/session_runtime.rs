@@ -38,7 +38,7 @@ use remotex_video::{CongestionFramePacer, EncodedPacket, EncoderConfig, VideoEnc
 #[cfg(target_os = "macos")]
 use remotex_video::{H264PacketFormat, VideoDecoder};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, Response as IpcBinaryResponse};
@@ -258,6 +258,7 @@ pub struct NativeRuntimeState {
     pending_ice: Arc<Mutex<Vec<remotex_transport::IceCandidateSignal>>>,
     remote_sdp_applied: Arc<AtomicBool>,
     host_selected_display_id: Arc<AtomicU32>,
+    host_quality_mode: Arc<AtomicU8>,
     last_clipboard_change_count: Arc<AtomicI64>,
     last_clipboard_sha256: Arc<Mutex<Option<String>>>,
     transfer_id_counter: Arc<AtomicU32>,
@@ -293,6 +294,7 @@ impl Default for NativeRuntimeState {
             pending_ice: Arc::new(Mutex::new(Vec::new())),
             remote_sdp_applied: Arc::new(AtomicBool::new(false)),
             host_selected_display_id: Arc::new(AtomicU32::new(0)),
+            host_quality_mode: Arc::new(AtomicU8::new(0)),
             last_clipboard_change_count: Arc::new(AtomicI64::new(-1)),
             last_clipboard_sha256: Arc::new(Mutex::new(None)),
             transfer_id_counter: Arc::new(AtomicU32::new(1)),
@@ -396,12 +398,22 @@ async fn send_clipboard_payload(
     Ok(hash)
 }
 
+fn parse_quality_mode(raw: &str) -> Option<(u8, &'static str)> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "balanced" => Some((0, "balanced")),
+        "hd" => Some((1, "hd")),
+        "speed" => Some((2, "speed")),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_incoming_channel_message(
     msg: remotex_transport::IncomingChannelMessage,
     snap: &Arc<RwLock<SessionRuntimeSnapshot>>,
     gate_slot: Option<&Arc<Mutex<Option<AuthorizedInputGate<BoxedInputController>>>>>,
     host_display_slot: Option<&Arc<AtomicU32>>,
+    host_quality_slot: Option<&Arc<AtomicU8>>,
     clip_reasm: &mut BulkTransferReassembler,
     file_reasm: &mut BulkTransferReassembler,
     last_clip_count: &Arc<AtomicI64>,
@@ -409,6 +421,15 @@ async fn handle_incoming_channel_message(
 ) {
     match msg.channel {
         ChannelKind::InputReliable | ChannelKind::InputUnreliable => {
+            if let Some(quality_slot) = host_quality_slot {
+                if let Some(raw_q) = msg.payload.strip_prefix(b"QUALITY:") {
+                    if let Ok(s) = std::str::from_utf8(raw_q) {
+                        if let Some((mode, _)) = parse_quality_mode(s) {
+                            quality_slot.store(mode, Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
             if let Some(gate_slot) = gate_slot {
                 if let Ok(ev) = serde_json::from_slice::<RemoteInputEvent>(&msg.payload) {
                     let res = gate_slot.lock().await.as_mut().map(|g| g.handle_event(ev));
@@ -527,6 +548,15 @@ async fn handle_incoming_channel_message(
                                 display_slot.store(id, Ordering::Relaxed);
                                 snap.write().await.active_display_id = id;
                             }
+                        }
+                    }
+                }
+            }
+            if let Some(quality_slot) = host_quality_slot {
+                if let Some(raw_q) = msg.payload.strip_prefix(b"QUALITY:") {
+                    if let Ok(s) = std::str::from_utf8(raw_q) {
+                        if let Some((mode, _)) = parse_quality_mode(s) {
+                            quality_slot.store(mode, Ordering::Relaxed);
                         }
                     }
                 }
@@ -1104,6 +1134,7 @@ impl NativeRuntimeState {
 
         self.host_selected_display_id
             .store(display_id, Ordering::Relaxed);
+        self.host_quality_mode.store(0, Ordering::Relaxed);
         {
             let mut s = self.snapshot.write().await;
             s.role = "host".to_string();
@@ -1160,6 +1191,7 @@ impl NativeRuntimeState {
         let stop_data = Arc::clone(&self.stop_session_flag);
         let gate_data = Arc::clone(&self.input_gate);
         let host_disp_data = Arc::clone(&self.host_selected_display_id);
+        let host_qual_data = Arc::clone(&self.host_quality_mode);
         let clip_cc_data = Arc::clone(&self.last_clipboard_change_count);
         let clip_hash_data = Arc::clone(&self.last_clipboard_sha256);
         let host_data_task = tokio::spawn(async move {
@@ -1175,6 +1207,7 @@ impl NativeRuntimeState {
                         &snap_data,
                         Some(&gate_data),
                         Some(&host_disp_data),
+                        Some(&host_qual_data),
                         &mut clip_reasm,
                         &mut file_reasm,
                         &clip_cc_data,
@@ -1195,6 +1228,7 @@ impl NativeRuntimeState {
         );
 
         let host_disp_media = Arc::clone(&self.host_selected_display_id);
+        let host_qual_media = Arc::clone(&self.host_quality_mode);
         let host_media_task = tokio::spawn(async move {
             // Note: Signaling router calls apply_remote_offer_and_create_answer when offer arrives;
             // here we wait until connected, then start live ScreenCaptureKit + HW VideoToolbox!
@@ -1208,8 +1242,9 @@ impl NativeRuntimeState {
 
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             if allow_view {
-                let target_bitrate = Arc::new(AtomicU32::new(2_000_000));
+                let target_bitrate = Arc::new(AtomicU32::new(3_000_000));
                 let target_fps = Arc::new(AtomicU32::new(30));
+                let target_max_width = Arc::new(AtomicU32::new(1920));
                 let kf_flag = Arc::new(AtomicBool::new(true));
                 let bp_flag = Arc::new(AtomicBool::new(false));
                 let dropped_counter = Arc::new(AtomicU64::new(0));
@@ -1222,6 +1257,7 @@ impl NativeRuntimeState {
                 let host_disp_thread = Arc::clone(&host_disp_media);
                 let br_thread = Arc::clone(&target_bitrate);
                 let fps_thread = Arc::clone(&target_fps);
+                let max_w_thread = Arc::clone(&target_max_width);
                 let kf_thread = Arc::clone(&kf_flag);
                 let bp_thread = Arc::clone(&bp_flag);
                 let dropped_thread = Arc::clone(&dropped_counter);
@@ -1247,10 +1283,10 @@ impl NativeRuntimeState {
                             return;
                         }
                         let enc_cfg = EncoderConfig {
-                            width: 1440,
-                            height: 900,
+                            width: 1920,
+                            height: 1080,
                             target_fps: 30,
-                            bitrate_bps: 2_000_000,
+                            bitrate_bps: 3_000_000,
                             keyframe_interval_frames: 60,
                         };
                         #[cfg(target_os = "macos")]
@@ -1279,8 +1315,9 @@ impl NativeRuntimeState {
                             };
 
                         let mut pacer = CongestionFramePacer::new(30, 128 * 1024);
-                        let mut applied_bitrate: u32 = 2_000_000;
+                        let mut applied_bitrate: u32 = 3_000_000;
                         let mut applied_fps: u32 = 30;
+                        let mut applied_max_width: u32 = 1920;
                         let mut channel_drops: u64 = 0;
                         let mut consecutive_encode_errors: u32 = 0;
 
@@ -1313,6 +1350,11 @@ impl NativeRuntimeState {
                             if next_fps != applied_fps {
                                 pacer.set_target_fps(next_fps);
                                 applied_fps = next_fps;
+                            }
+                            let next_max_w = max_w_thread.load(Ordering::Relaxed);
+                            if next_max_w != applied_max_width {
+                                encoder.set_max_encode_width(next_max_w);
+                                applied_max_width = next_max_w;
                             }
                             if kf_thread.swap(false, Ordering::Relaxed) {
                                 let _ = encoder.request_keyframe();
@@ -1399,8 +1441,10 @@ impl NativeRuntimeState {
 
                 let mut last_snap_write = Instant::now();
                 let mut last_adapt = Instant::now();
-                let mut current_bitrate: u32 = 2_000_000;
+                let mut current_bitrate: u32 = 3_000_000;
                 let mut current_fps: u32 = 30;
+                let mut current_max_width: u32 = 1920;
+                let mut last_quality_mode: u8 = host_qual_media.load(Ordering::Relaxed);
                 let mut slow_send_streak: u32 = 0;
 
                 while !stop_host.load(Ordering::Relaxed) {
@@ -1408,19 +1452,54 @@ impl NativeRuntimeState {
                         kf_flag.store(true, Ordering::Relaxed);
                     }
 
-                    if last_adapt.elapsed() >= Duration::from_secs(1) {
+                    let cur_q = host_qual_media.load(Ordering::Relaxed);
+                    if cur_q != last_quality_mode || last_adapt.elapsed() >= Duration::from_secs(1)
+                    {
+                        if cur_q != last_quality_mode {
+                            last_quality_mode = cur_q;
+                            kf_flag.store(true, Ordering::Relaxed);
+                        }
                         last_adapt = Instant::now();
                         let st = pc_ans.stats().await;
                         let relayed = pc_ans.is_relayed().await;
                         let rtt = st.rtt_ms.unwrap_or(50.0);
-                        let (next_fps, next_bps) = if slow_send_streak >= 2 || rtt > 180.0 {
-                            (15u32, 750_000u32)
-                        } else if relayed || rtt > 90.0 {
-                            (24u32, 1_400_000u32)
-                        } else if rtt > 35.0 {
-                            (30u32, 2_200_000u32)
-                        } else {
-                            (60u32, 3_500_000u32)
+                        let (next_fps, next_bps, next_max_w) = match cur_q {
+                            1 => {
+                                // Sharp HD (Text) — prioritize 1080p clarity & bits per frame
+                                if slow_send_streak >= 2 || rtt > 180.0 {
+                                    (15u32, 2_200_000u32, 1920u32)
+                                } else if relayed || rtt > 90.0 {
+                                    (24u32, 4_200_000u32, 1920u32)
+                                } else if rtt > 35.0 {
+                                    (30u32, 6_000_000u32, 1920u32)
+                                } else {
+                                    (30u32, 8_000_000u32, 1920u32)
+                                }
+                            }
+                            2 => {
+                                // Speed (720p) — lowest latency / bandwidth
+                                if slow_send_streak >= 2 || rtt > 180.0 {
+                                    (15u32, 800_000u32, 1280u32)
+                                } else if relayed || rtt > 90.0 {
+                                    (24u32, 1_400_000u32, 1280u32)
+                                } else if rtt > 35.0 {
+                                    (30u32, 2_000_000u32, 1280u32)
+                                } else {
+                                    (60u32, 3_000_000u32, 1280u32)
+                                }
+                            }
+                            _ => {
+                                // Balanced (Auto 1080p) — sharp desktop text + responsive speed
+                                if slow_send_streak >= 2 || rtt > 180.0 {
+                                    (15u32, 1_500_000u32, 1280u32)
+                                } else if relayed || rtt > 90.0 {
+                                    (24u32, 2_800_000u32, 1920u32)
+                                } else if rtt > 35.0 {
+                                    (30u32, 4_000_000u32, 1920u32)
+                                } else {
+                                    (60u32, 6_000_000u32, 1920u32)
+                                }
+                            }
                         };
                         if next_bps != current_bitrate {
                             target_bitrate.store(next_bps, Ordering::Relaxed);
@@ -1429,6 +1508,10 @@ impl NativeRuntimeState {
                         if next_fps != current_fps {
                             target_fps.store(next_fps, Ordering::Relaxed);
                             current_fps = next_fps;
+                        }
+                        if next_max_w != current_max_width {
+                            target_max_width.store(next_max_w, Ordering::Relaxed);
+                            current_max_width = next_max_w;
                         }
                     }
 
@@ -1471,7 +1554,13 @@ impl NativeRuntimeState {
                 }
             }
             #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            let _ = (display_id, host_disp_media, frames_counter, stop_host);
+            let _ = (
+                display_id,
+                host_disp_media,
+                host_qual_media,
+                frames_counter,
+                stop_host,
+            );
         });
 
         let mut tasks = self.session_tasks.lock().await;
@@ -1814,6 +1903,7 @@ impl NativeRuntimeState {
                         &snap_vdata,
                         None,
                         None,
+                        None,
                         &mut clip_reasm,
                         &mut file_reasm,
                         &clip_cc_vdata,
@@ -1943,6 +2033,32 @@ impl NativeRuntimeState {
         )
         .await?;
         self.snapshot.write().await.active_display_id = display_id;
+        Ok(())
+    }
+
+    pub async fn set_session_quality(&self, quality: String) -> CoreResult<()> {
+        let (mode, slug) = parse_quality_mode(&quality).ok_or_else(|| {
+            CoreError::InvalidInput(format!(
+                "Invalid quality mode '{quality}'. Expected balanced, hd, or speed"
+            ))
+        })?;
+        let role = self.snapshot.read().await.role.clone();
+        if role == "host" {
+            self.host_quality_mode.store(mode, Ordering::Relaxed);
+            return Ok(());
+        }
+        let pc = self
+            .active_pc
+            .lock()
+            .await
+            .clone()
+            .ok_or_else(|| CoreError::InvalidInput("No active session".into()))?;
+        pc.send_channel_message(
+            ChannelKind::Telemetry,
+            Bytes::from(format!("QUALITY:{slug}")),
+        )
+        .await?;
+        let _ = pc.send_keyframe_request().await;
         Ok(())
     }
 

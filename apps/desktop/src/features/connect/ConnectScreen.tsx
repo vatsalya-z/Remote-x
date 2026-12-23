@@ -14,10 +14,12 @@ import {
   requestSessionKeyframe,
   sendSessionFile,
   sendViewerInputEvent,
+  setSessionQuality,
   startViewerSessionNative,
   submitConnectionRequest,
   subscribeViewerVideo,
   switchSessionDisplay,
+  type SessionQualityMode,
 } from '../../services/tauriBridge';
 import type { ConnectionAttemptResponse, SessionRuntimeSnapshotDto } from '../../types/desktop';
 
@@ -36,6 +38,7 @@ export function ConnectScreen({
   const [fileBusy, setFileBusy] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [remoteDisplayId, setRemoteDisplayId] = useState(0);
+  const [qualityMode, setQualityMode] = useState<SessionQualityMode>('balanced');
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<ConnectionAttemptResponse | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -101,6 +104,7 @@ export function ConnectScreen({
     event.preventDefault();
     setValidationError(null);
     setResult(null);
+    setQualityMode('balanced');
     setSubmitting(true);
 
     try {
@@ -357,6 +361,21 @@ export function ConnectScreen({
                 >
                   Refresh Screen
                 </button>
+                <select
+                  className="input-text"
+                  style={{ width: 178, padding: '4px 8px', fontSize: 12 }}
+                  aria-label="Video Quality"
+                  value={qualityMode}
+                  onChange={(e) => {
+                    const next = e.target.value as SessionQualityMode;
+                    setQualityMode(next);
+                    void setSessionQuality(next);
+                  }}
+                >
+                  <option value="balanced">Quality: Balanced (1080p)</option>
+                  <option value="hd">Quality: Sharp HD (Text)</option>
+                  <option value="speed">Quality: Speed (720p)</option>
+                </select>
                 <button
                   type="button"
                   className="btn"

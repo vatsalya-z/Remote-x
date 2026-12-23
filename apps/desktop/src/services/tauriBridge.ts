@@ -295,9 +295,16 @@ export async function setHostFileTransferEnabled(enabled: boolean): Promise<void
   await invoke('set_host_file_transfer_enabled', { enabled });
 }
 
+export type SessionQualityMode = 'balanced' | 'hd' | 'speed';
+
 export async function switchSessionDisplay(displayId: number): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke('switch_session_display', { displayId });
+}
+
+export async function setSessionQuality(quality: SessionQualityMode): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('set_session_quality', { quality });
 }
 
 export async function requestSessionKeyframe(): Promise<void> {

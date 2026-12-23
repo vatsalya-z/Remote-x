@@ -79,6 +79,7 @@ pub trait VideoEncoder: Send {
     fn encode(&mut self, frame: &CapturedFrame) -> CoreResult<Option<EncodedPacket>>;
     fn set_bitrate_bps(&mut self, bitrate_bps: u32) -> CoreResult<()>;
     fn request_keyframe(&mut self) -> CoreResult<()>;
+    fn set_max_encode_width(&mut self, _max_width: u32) {}
     fn flush(&mut self) -> CoreResult<Vec<EncodedPacket>>;
 }
 
@@ -118,53 +119,82 @@ pub fn bgra_to_nv12_bt709(
     let mut out = vec![0u8; y_size + uv_size];
     let (y_plane, uv_plane) = out.split_at_mut(y_size);
 
-    for row in 0..h {
-        let src_row = &bgra[row * src_stride..row * src_stride + min_stride];
-        let y_row = &mut y_plane[row * w..(row + 1) * w];
-        for col in 0..w {
-            let b = i32::from(src_row[col * 4]);
-            let g = i32::from(src_row[col * 4 + 1]);
-            let r = i32::from(src_row[col * 4 + 2]);
-            // BT.709 limited range: Y = 16 + (47*R + 157*G + 16*B + 128) >> 8
-            let y = 16 + ((47 * r + 157 * g + 16 * b + 128) >> 8);
-            y_row[col] = y.clamp(16, 235) as u8;
-        }
-    }
-
     for row_pair in 0..(h / 2) {
         let row0 = row_pair * 2;
         let row1 = row0 + 1;
         let s0 = &bgra[row0 * src_stride..row0 * src_stride + min_stride];
         let s1 = &bgra[row1 * src_stride..row1 * src_stride + min_stride];
+        let (y0_row, y1_row) = y_plane[row0 * w..row0 * w + 2 * w].split_at_mut(w);
         let uv_row = &mut uv_plane[row_pair * w..(row_pair + 1) * w];
         for col_pair in 0..(w / 2) {
-            let c0 = col_pair * 2 * 4;
-            let c1 = c0 + 4;
-            let b = (i32::from(s0[c0]) + i32::from(s0[c1]) + i32::from(s1[c0]) + i32::from(s1[c1]))
-                >> 2;
-            let g = (i32::from(s0[c0 + 1])
-                + i32::from(s0[c1 + 1])
-                + i32::from(s1[c0 + 1])
-                + i32::from(s1[c1 + 1]))
-                >> 2;
-            let r = (i32::from(s0[c0 + 2])
-                + i32::from(s0[c1 + 2])
-                + i32::from(s1[c0 + 2])
-                + i32::from(s1[c1 + 2]))
-                >> 2;
+            let cx0 = col_pair * 2;
+            let cx1 = cx0 + 1;
+            let p0 = cx0 * 4;
+            let p1 = p0 + 4;
+
+            let b00 = i32::from(s0[p0]);
+            let g00 = i32::from(s0[p0 + 1]);
+            let r00 = i32::from(s0[p0 + 2]);
+            let b01 = i32::from(s0[p1]);
+            let g01 = i32::from(s0[p1 + 1]);
+            let r01 = i32::from(s0[p1 + 2]);
+            let b10 = i32::from(s1[p0]);
+            let g10 = i32::from(s1[p0 + 1]);
+            let r10 = i32::from(s1[p0 + 2]);
+            let b11 = i32::from(s1[p1]);
+            let g11 = i32::from(s1[p1 + 1]);
+            let r11 = i32::from(s1[p1 + 2]);
+
+            // BT.709 limited range: Y = 16 + (47*R + 157*G + 16*B + 128) >> 8
+            y0_row[cx0] =
+                (16 + ((47 * r00 + 157 * g00 + 16 * b00 + 128) >> 8)).clamp(16, 235) as u8;
+            y0_row[cx1] =
+                (16 + ((47 * r01 + 157 * g01 + 16 * b01 + 128) >> 8)).clamp(16, 235) as u8;
+            y1_row[cx0] =
+                (16 + ((47 * r10 + 157 * g10 + 16 * b10 + 128) >> 8)).clamp(16, 235) as u8;
+            y1_row[cx1] =
+                (16 + ((47 * r11 + 157 * g11 + 16 * b11 + 128) >> 8)).clamp(16, 235) as u8;
+
+            let b = (b00 + b01 + b10 + b11) >> 2;
+            let g = (g00 + g01 + g10 + g11) >> 2;
+            let r = (r00 + r01 + r10 + r11) >> 2;
             // BT.709 limited range Cb/Cr (coefficients sum to 0 so neutral gray/white => U=128, V=128)
             let u = 128 + ((-26 * r - 86 * g + 112 * b + 128) >> 8);
             let v = 128 + ((112 * r - 102 * g - 10 * b + 128) >> 8);
-            uv_row[col_pair * 2] = u.clamp(16, 240) as u8;
-            uv_row[col_pair * 2 + 1] = v.clamp(16, 240) as u8;
+            uv_row[cx0] = u.clamp(16, 240) as u8;
+            uv_row[cx1] = v.clamp(16, 240) as u8;
         }
     }
 
     Ok(out)
 }
 
-/// Converts (and downscales if larger) packed 32-bit BGRA frames into studio-swing
-/// BT.709 NV12 in a single integer-mapped pass.
+#[inline]
+fn sample_bilinear_bgr(
+    s0: &[u8],
+    s1: &[u8],
+    p0: usize,
+    p1: usize,
+    wx: i32,
+    wy: i32,
+) -> (i32, i32, i32) {
+    let iwx = 256 - wx;
+    let iwy = 256 - wy;
+    let b_top = i32::from(s0[p0]) * iwx + i32::from(s0[p1]) * wx;
+    let b_bot = i32::from(s1[p0]) * iwx + i32::from(s1[p1]) * wx;
+    let g_top = i32::from(s0[p0 + 1]) * iwx + i32::from(s0[p1 + 1]) * wx;
+    let g_bot = i32::from(s1[p0 + 1]) * iwx + i32::from(s1[p1 + 1]) * wx;
+    let r_top = i32::from(s0[p0 + 2]) * iwx + i32::from(s0[p1 + 2]) * wx;
+    let r_bot = i32::from(s1[p0 + 2]) * iwx + i32::from(s1[p1 + 2]) * wx;
+    (
+        (b_top * iwy + b_bot * wy + 32768) >> 16,
+        (g_top * iwy + g_bot * wy + 32768) >> 16,
+        (r_top * iwy + r_bot * wy + 32768) >> 16,
+    )
+}
+
+/// Converts (and downscales with fixed-point bilinear filtering) packed 32-bit BGRA frames
+/// into studio-swing BT.709 NV12 in a single 2x2 block pass to preserve crisp 1px text strokes.
 pub fn bgra_downscale_to_nv12_bt709(
     bgra: &[u8],
     src_w: u32,
@@ -207,48 +237,75 @@ pub fn bgra_downscale_to_nv12_bt709(
     let mut out = vec![0u8; y_size + uv_size];
     let (y_plane, uv_plane) = out.split_at_mut(y_size);
 
-    for row in 0..dh {
-        let sy = (row * sh) / dh;
-        let src_row = &bgra[sy * src_stride..sy * src_stride + min_src_stride];
-        let y_row = &mut y_plane[row * dw..(row + 1) * dw];
-        for (col, out_y) in y_row.iter_mut().enumerate().take(dw) {
-            let sx = (col * sw) / dw;
-            let px = sx * 4;
-            let b = i32::from(src_row[px]);
-            let g = i32::from(src_row[px + 1]);
-            let r = i32::from(src_row[px + 2]);
-            let y = 16 + ((47 * r + 157 * g + 16 * b + 128) >> 8);
-            *out_y = y.clamp(16, 235) as u8;
-        }
+    let mut x_map = Vec::with_capacity(dw);
+    for col in 0..dw {
+        let fx = if dw > 1 && sw > 1 {
+            (col * (sw - 1) * 256) / (dw - 1)
+        } else {
+            0
+        };
+        let sx0 = fx >> 8;
+        let sx1 = (sx0 + 1).min(sw - 1);
+        let wx = (fx & 0xFF) as i32;
+        x_map.push((sx0 * 4, sx1 * 4, wx));
     }
 
     for row_pair in 0..(dh / 2) {
-        let sy0 = ((row_pair * 2) * sh) / dh;
-        let sy1 = ((row_pair * 2 + 1) * sh) / dh;
-        let s0 = &bgra[sy0 * src_stride..sy0 * src_stride + min_src_stride];
-        let s1 = &bgra[sy1 * src_stride..sy1 * src_stride + min_src_stride];
+        let row_a = row_pair * 2;
+        let row_b = row_a + 1;
+
+        let fy_a = if dh > 1 && sh > 1 {
+            (row_a * (sh - 1) * 256) / (dh - 1)
+        } else {
+            0
+        };
+        let sy_a0 = fy_a >> 8;
+        let sy_a1 = (sy_a0 + 1).min(sh - 1);
+        let wy_a = (fy_a & 0xFF) as i32;
+        let sa0 = &bgra[sy_a0 * src_stride..sy_a0 * src_stride + min_src_stride];
+        let sa1 = &bgra[sy_a1 * src_stride..sy_a1 * src_stride + min_src_stride];
+
+        let fy_b = if dh > 1 && sh > 1 {
+            (row_b * (sh - 1) * 256) / (dh - 1)
+        } else {
+            0
+        };
+        let sy_b0 = fy_b >> 8;
+        let sy_b1 = (sy_b0 + 1).min(sh - 1);
+        let wy_b = (fy_b & 0xFF) as i32;
+        let sb0 = &bgra[sy_b0 * src_stride..sy_b0 * src_stride + min_src_stride];
+        let sb1 = &bgra[sy_b1 * src_stride..sy_b1 * src_stride + min_src_stride];
+
+        let (ya_row, yb_row) = y_plane[row_a * dw..row_a * dw + 2 * dw].split_at_mut(dw);
         let uv_row = &mut uv_plane[row_pair * dw..(row_pair + 1) * dw];
+
         for col_pair in 0..(dw / 2) {
-            let sx0 = ((col_pair * 2) * sw) / dw;
-            let sx1 = ((col_pair * 2 + 1) * sw) / dw;
-            let p0 = sx0 * 4;
-            let p1 = sx1 * 4;
-            let b = (i32::from(s0[p0]) + i32::from(s0[p1]) + i32::from(s1[p0]) + i32::from(s1[p1]))
-                >> 2;
-            let g = (i32::from(s0[p0 + 1])
-                + i32::from(s0[p1 + 1])
-                + i32::from(s1[p0 + 1])
-                + i32::from(s1[p1 + 1]))
-                >> 2;
-            let r = (i32::from(s0[p0 + 2])
-                + i32::from(s0[p1 + 2])
-                + i32::from(s1[p0 + 2])
-                + i32::from(s1[p1 + 2]))
-                >> 2;
+            let cx0 = col_pair * 2;
+            let cx1 = cx0 + 1;
+            let (p0a, p0b, wx0) = x_map[cx0];
+            let (p1a, p1b, wx1) = x_map[cx1];
+
+            let (b00, g00, r00) = sample_bilinear_bgr(sa0, sa1, p0a, p0b, wx0, wy_a);
+            let (b01, g01, r01) = sample_bilinear_bgr(sa0, sa1, p1a, p1b, wx1, wy_a);
+            let (b10, g10, r10) = sample_bilinear_bgr(sb0, sb1, p0a, p0b, wx0, wy_b);
+            let (b11, g11, r11) = sample_bilinear_bgr(sb0, sb1, p1a, p1b, wx1, wy_b);
+
+            ya_row[cx0] =
+                (16 + ((47 * r00 + 157 * g00 + 16 * b00 + 128) >> 8)).clamp(16, 235) as u8;
+            ya_row[cx1] =
+                (16 + ((47 * r01 + 157 * g01 + 16 * b01 + 128) >> 8)).clamp(16, 235) as u8;
+            yb_row[cx0] =
+                (16 + ((47 * r10 + 157 * g10 + 16 * b10 + 128) >> 8)).clamp(16, 235) as u8;
+            yb_row[cx1] =
+                (16 + ((47 * r11 + 157 * g11 + 16 * b11 + 128) >> 8)).clamp(16, 235) as u8;
+
+            let b = (b00 + b01 + b10 + b11) >> 2;
+            let g = (g00 + g01 + g10 + g11) >> 2;
+            let r = (r00 + r01 + r10 + r11) >> 2;
             let u = 128 + ((-26 * r - 86 * g + 112 * b + 128) >> 8);
             let v = 128 + ((112 * r - 102 * g - 10 * b + 128) >> 8);
-            uv_row[col_pair * 2] = u.clamp(16, 240) as u8;
-            uv_row[col_pair * 2 + 1] = v.clamp(16, 240) as u8;
+            uv_row[cx0] = u.clamp(16, 240) as u8;
+            uv_row[cx1] = v.clamp(16, 240) as u8;
         }
     }
 
@@ -536,6 +593,32 @@ mod tests {
         assert_eq!(nv12[4], 128);
         assert_eq!(nv12[5], 128);
         assert!(bgra_downscale_to_nv12_bt709(&bgra, 4, 4, 16, 3, 2).is_err());
+    }
+
+    #[test]
+    fn bgra_downscale_bilinear_preserves_thin_vertical_line() {
+        // 6x4 black image with a 1px white vertical stripe at x = 1.
+        // Nearest-neighbor 6 -> 4 drops x = 1 (samples 0, 1.5->1 or 2, 3, 4.5->4 or 5);
+        // bilinear preserves visible luminance in destination column 1.
+        let mut bgra = vec![0u8; 6 * 4 * 4];
+        for row in 0..4 {
+            let off = (row * 6 + 1) * 4;
+            bgra[off] = 255;
+            bgra[off + 1] = 255;
+            bgra[off + 2] = 255;
+            bgra[off + 3] = 255;
+        }
+        let nv12 = bgra_downscale_to_nv12_bt709(&bgra, 6, 4, 6 * 4, 4, 4).expect("bilinear");
+        assert!(
+            nv12[1] > 30,
+            "expected thin stroke preserved, got Y={}",
+            nv12[1]
+        );
+        assert!(
+            nv12[5] > 30,
+            "expected thin stroke preserved on row 1, got Y={}",
+            nv12[5]
+        );
     }
 
     #[test]

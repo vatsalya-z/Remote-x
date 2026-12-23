@@ -490,6 +490,17 @@ pub mod commands {
     }
 
     #[tauri::command]
+    pub async fn set_session_quality(
+        state: State<'_, Arc<NativeRuntimeState>>,
+        quality: String,
+    ) -> Result<(), String> {
+        state
+            .set_session_quality(quality)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    #[tauri::command]
     pub async fn subscribe_viewer_video(
         state: State<'_, Arc<NativeRuntimeState>>,
         mode: String,
@@ -687,6 +698,7 @@ pub fn run() {
             commands::set_host_clipboard_enabled,
             commands::set_host_file_transfer_enabled,
             commands::switch_session_display,
+            commands::set_session_quality,
             commands::subscribe_viewer_video,
             commands::send_viewer_input_event,
             commands::set_host_remote_input_enabled,

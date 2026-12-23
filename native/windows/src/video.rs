@@ -18,7 +18,7 @@ fn pack_u32_pair(high: u32, low: u32) -> u64 {
 }
 
 #[cfg(any(target_os = "windows", test))]
-const MAX_WINDOWS_ENCODE_WIDTH: u32 = 1280;
+const MAX_WINDOWS_ENCODE_WIDTH: u32 = 1920;
 
 #[cfg(any(target_os = "windows", test))]
 fn clamp_even_dimension(dim: u32) -> u32 {
@@ -171,6 +171,7 @@ mod win_impl {
         pub is_async: bool,
         pub hw_mft_count: usize,
         pub config: EncoderConfig,
+        max_encode_width: u32,
         mf_started: bool,
         force_next_keyframe: bool,
         sequence: u64,
@@ -267,12 +268,13 @@ mod win_impl {
 
         pub fn encode(&mut self, frame: &CapturedFrame) -> CoreResult<Option<EncodedPacket>> {
             let (fw, fh) =
-                compute_scaled_even_dimensions(frame.width, frame.height, MAX_WINDOWS_ENCODE_WIDTH);
+                compute_scaled_even_dimensions(frame.width, frame.height, self.max_encode_width);
             if fw != self.config.width || fh != self.config.height {
                 let mut next_cfg = self.config.clone();
                 next_cfg.width = fw;
                 next_cfg.height = fh;
-                let rebuilt = Self::new(&next_cfg)?;
+                let mut rebuilt = Self::new(&next_cfg)?;
+                rebuilt.max_encode_width = self.max_encode_width;
                 *self = rebuilt;
             }
 
@@ -491,6 +493,10 @@ mod win_impl {
             Ok(())
         }
 
+        pub fn set_max_encode_width(&mut self, max_width: u32) {
+            self.max_encode_width = clamp_even_dimension(max_width.max(640));
+        }
+
         pub fn flush(&mut self) -> CoreResult<Vec<EncodedPacket>> {
             unsafe {
                 let _ = self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
@@ -594,6 +600,7 @@ mod win_impl {
             is_async,
             hw_mft_count: hw_count,
             config: config.clone(),
+            max_encode_width: MAX_WINDOWS_ENCODE_WIDTH,
             mf_started: true,
             force_next_keyframe: true,
             sequence: 0,
@@ -814,6 +821,17 @@ impl VideoEncoder for WindowsMfEncoder {
         }
     }
 
+    fn set_max_encode_width(&mut self, max_width: u32) {
+        #[cfg(target_os = "windows")]
+        {
+            self.inner.set_max_encode_width(max_width);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = max_width;
+        }
+    }
+
     fn flush(&mut self) -> CoreResult<Vec<EncodedPacket>> {
         #[cfg(target_os = "windows")]
         {
@@ -843,10 +861,14 @@ mod tests {
     fn scales_windows_capture_dimensions_to_even_max_width() {
         assert_eq!(
             compute_scaled_even_dimensions(2560, 1440, MAX_WINDOWS_ENCODE_WIDTH),
-            (1280, 720)
+            (1920, 1080)
         );
         assert_eq!(
             compute_scaled_even_dimensions(1920, 1080, MAX_WINDOWS_ENCODE_WIDTH),
+            (1920, 1080)
+        );
+        assert_eq!(
+            compute_scaled_even_dimensions(1920, 1080, 1280),
             (1280, 720)
         );
         assert_eq!(
