@@ -259,6 +259,7 @@ pub struct NativeRuntimeState {
     remote_sdp_applied: Arc<AtomicBool>,
     host_selected_display_id: Arc<AtomicU32>,
     host_quality_mode: Arc<AtomicU8>,
+    host_loss_events: Arc<AtomicU64>,
     last_clipboard_change_count: Arc<AtomicI64>,
     last_clipboard_sha256: Arc<Mutex<Option<String>>>,
     transfer_id_counter: Arc<AtomicU32>,
@@ -295,6 +296,7 @@ impl Default for NativeRuntimeState {
             remote_sdp_applied: Arc::new(AtomicBool::new(false)),
             host_selected_display_id: Arc::new(AtomicU32::new(0)),
             host_quality_mode: Arc::new(AtomicU8::new(0)),
+            host_loss_events: Arc::new(AtomicU64::new(0)),
             last_clipboard_change_count: Arc::new(AtomicI64::new(-1)),
             last_clipboard_sha256: Arc::new(Mutex::new(None)),
             transfer_id_counter: Arc::new(AtomicU32::new(1)),
@@ -414,6 +416,7 @@ async fn handle_incoming_channel_message(
     gate_slot: Option<&Arc<Mutex<Option<AuthorizedInputGate<BoxedInputController>>>>>,
     host_display_slot: Option<&Arc<AtomicU32>>,
     host_quality_slot: Option<&Arc<AtomicU8>>,
+    host_loss_slot: Option<&Arc<AtomicU64>>,
     clip_reasm: &mut BulkTransferReassembler,
     file_reasm: &mut BulkTransferReassembler,
     last_clip_count: &Arc<AtomicI64>,
@@ -427,6 +430,14 @@ async fn handle_incoming_channel_message(
                         if let Some((mode, _)) = parse_quality_mode(s) {
                             quality_slot.store(mode, Ordering::Relaxed);
                         }
+                    }
+                }
+            }
+            if let Some(loss_slot) = host_loss_slot {
+                if let Some(raw_loss) = msg.payload.strip_prefix(b"LOSS:") {
+                    if let Ok(s) = std::str::from_utf8(raw_loss) {
+                        let count = s.trim().parse::<u64>().unwrap_or(1).max(1);
+                        loss_slot.fetch_add(count, Ordering::Relaxed);
                     }
                 }
             }
@@ -558,6 +569,14 @@ async fn handle_incoming_channel_message(
                         if let Some((mode, _)) = parse_quality_mode(s) {
                             quality_slot.store(mode, Ordering::Relaxed);
                         }
+                    }
+                }
+            }
+            if let Some(loss_slot) = host_loss_slot {
+                if let Some(raw_loss) = msg.payload.strip_prefix(b"LOSS:") {
+                    if let Ok(s) = std::str::from_utf8(raw_loss) {
+                        let count = s.trim().parse::<u64>().unwrap_or(1).max(1);
+                        loss_slot.fetch_add(count, Ordering::Relaxed);
                     }
                 }
             }
@@ -1135,6 +1154,7 @@ impl NativeRuntimeState {
         self.host_selected_display_id
             .store(display_id, Ordering::Relaxed);
         self.host_quality_mode.store(0, Ordering::Relaxed);
+        self.host_loss_events.store(0, Ordering::Relaxed);
         {
             let mut s = self.snapshot.write().await;
             s.role = "host".to_string();
@@ -1192,6 +1212,7 @@ impl NativeRuntimeState {
         let gate_data = Arc::clone(&self.input_gate);
         let host_disp_data = Arc::clone(&self.host_selected_display_id);
         let host_qual_data = Arc::clone(&self.host_quality_mode);
+        let host_loss_data = Arc::clone(&self.host_loss_events);
         let clip_cc_data = Arc::clone(&self.last_clipboard_change_count);
         let clip_hash_data = Arc::clone(&self.last_clipboard_sha256);
         let host_data_task = tokio::spawn(async move {
@@ -1208,6 +1229,7 @@ impl NativeRuntimeState {
                         Some(&gate_data),
                         Some(&host_disp_data),
                         Some(&host_qual_data),
+                        Some(&host_loss_data),
                         &mut clip_reasm,
                         &mut file_reasm,
                         &clip_cc_data,
@@ -1229,6 +1251,7 @@ impl NativeRuntimeState {
 
         let host_disp_media = Arc::clone(&self.host_selected_display_id);
         let host_qual_media = Arc::clone(&self.host_quality_mode);
+        let host_loss_media = Arc::clone(&self.host_loss_events);
         let host_media_task = tokio::spawn(async move {
             // Note: Signaling router calls apply_remote_offer_and_create_answer when offer arrives;
             // here we wait until connected, then start live ScreenCaptureKit + HW VideoToolbox!
@@ -1242,7 +1265,7 @@ impl NativeRuntimeState {
 
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             if allow_view {
-                let target_bitrate = Arc::new(AtomicU32::new(3_000_000));
+                let target_bitrate = Arc::new(AtomicU32::new(2_200_000));
                 let target_fps = Arc::new(AtomicU32::new(30));
                 let target_max_width = Arc::new(AtomicU32::new(1920));
                 let kf_flag = Arc::new(AtomicBool::new(true));
@@ -1286,8 +1309,8 @@ impl NativeRuntimeState {
                             width: 1920,
                             height: 1080,
                             target_fps: 30,
-                            bitrate_bps: 3_000_000,
-                            keyframe_interval_frames: 60,
+                            bitrate_bps: 2_200_000,
+                            keyframe_interval_frames: 180,
                         };
                         #[cfg(target_os = "macos")]
                         let mut encoder =
@@ -1315,7 +1338,7 @@ impl NativeRuntimeState {
                             };
 
                         let mut pacer = CongestionFramePacer::new(30, 128 * 1024);
-                        let mut applied_bitrate: u32 = 3_000_000;
+                        let mut applied_bitrate: u32 = 2_200_000;
                         let mut applied_fps: u32 = 30;
                         let mut applied_max_width: u32 = 1920;
                         let mut channel_drops: u64 = 0;
@@ -1441,66 +1464,82 @@ impl NativeRuntimeState {
 
                 let mut last_snap_write = Instant::now();
                 let mut last_adapt = Instant::now();
-                let mut current_bitrate: u32 = 3_000_000;
+                let mut current_bitrate: u32 = 2_200_000;
                 let mut current_fps: u32 = 30;
                 let mut current_max_width: u32 = 1920;
                 let mut last_quality_mode: u8 = host_qual_media.load(Ordering::Relaxed);
                 let mut slow_send_streak: u32 = 0;
+                let mut congestion_scale: f64 = 1.0;
 
                 while !stop_host.load(Ordering::Relaxed) {
                     if pc_ans.take_keyframe_requested() {
                         kf_flag.store(true, Ordering::Relaxed);
                     }
 
+                    let loss_delta = host_loss_media.swap(0, Ordering::Relaxed);
                     let cur_q = host_qual_media.load(Ordering::Relaxed);
-                    if cur_q != last_quality_mode || last_adapt.elapsed() >= Duration::from_secs(1)
-                    {
+                    let periodic_tick = last_adapt.elapsed() >= Duration::from_secs(1);
+                    if loss_delta > 0 || cur_q != last_quality_mode || periodic_tick {
                         if cur_q != last_quality_mode {
                             last_quality_mode = cur_q;
+                            congestion_scale = 1.0;
                             kf_flag.store(true, Ordering::Relaxed);
+                        }
+                        if loss_delta > 0 {
+                            congestion_scale = (congestion_scale * 0.72).max(0.35);
+                        } else if slow_send_streak >= 2 {
+                            congestion_scale = (congestion_scale * 0.80).max(0.35);
+                        } else if periodic_tick {
+                            congestion_scale = (congestion_scale + 0.08).min(1.0);
                         }
                         last_adapt = Instant::now();
                         let st = pc_ans.stats().await;
                         let relayed = pc_ans.is_relayed().await;
                         let rtt = st.rtt_ms.unwrap_or(50.0);
-                        let (next_fps, next_bps, next_max_w) = match cur_q {
+                        let (next_fps, base_bps, next_max_w) = match cur_q {
                             1 => {
                                 // Sharp HD (Text) — prioritize 1080p clarity & bits per frame
                                 if slow_send_streak >= 2 || rtt > 180.0 {
-                                    (15u32, 2_200_000u32, 1920u32)
+                                    (15u32, 1_800_000u32, 1920u32)
                                 } else if relayed || rtt > 90.0 {
-                                    (24u32, 4_200_000u32, 1920u32)
+                                    (24u32, 3_200_000u32, 1920u32)
                                 } else if rtt > 35.0 {
-                                    (30u32, 6_000_000u32, 1920u32)
+                                    (30u32, 5_000_000u32, 1920u32)
                                 } else {
-                                    (30u32, 8_000_000u32, 1920u32)
+                                    (30u32, 6_500_000u32, 1920u32)
                                 }
                             }
                             2 => {
                                 // Speed (720p) — lowest latency / bandwidth
                                 if slow_send_streak >= 2 || rtt > 180.0 {
-                                    (15u32, 800_000u32, 1280u32)
+                                    (15u32, 700_000u32, 1280u32)
                                 } else if relayed || rtt > 90.0 {
-                                    (24u32, 1_400_000u32, 1280u32)
+                                    (24u32, 1_100_000u32, 1280u32)
                                 } else if rtt > 35.0 {
-                                    (30u32, 2_000_000u32, 1280u32)
+                                    (30u32, 1_800_000u32, 1280u32)
                                 } else {
-                                    (60u32, 3_000_000u32, 1280u32)
+                                    (60u32, 2_500_000u32, 1280u32)
                                 }
                             }
                             _ => {
                                 // Balanced (Auto 1080p) — sharp desktop text + responsive speed
                                 if slow_send_streak >= 2 || rtt > 180.0 {
-                                    (15u32, 1_500_000u32, 1280u32)
+                                    (15u32, 1_200_000u32, 1280u32)
                                 } else if relayed || rtt > 90.0 {
-                                    (24u32, 2_800_000u32, 1920u32)
+                                    let max_w = if congestion_scale < 0.55 {
+                                        1280u32
+                                    } else {
+                                        1920u32
+                                    };
+                                    (24u32, 2_000_000u32, max_w)
                                 } else if rtt > 35.0 {
-                                    (30u32, 4_000_000u32, 1920u32)
+                                    (30u32, 3_500_000u32, 1920u32)
                                 } else {
-                                    (60u32, 6_000_000u32, 1920u32)
+                                    (60u32, 5_500_000u32, 1920u32)
                                 }
                             }
                         };
+                        let next_bps = (((base_bps as f64) * congestion_scale) as u32).max(500_000);
                         if next_bps != current_bitrate {
                             target_bitrate.store(next_bps, Ordering::Relaxed);
                             current_bitrate = next_bps;
@@ -1558,6 +1597,7 @@ impl NativeRuntimeState {
                 display_id,
                 host_disp_media,
                 host_qual_media,
+                host_loss_media,
                 frames_counter,
                 stop_host,
             );
@@ -1745,6 +1785,7 @@ impl NativeRuntimeState {
             let mut last_vid_snap = Instant::now();
             #[cfg(target_os = "macos")]
             let mut last_nv12_ipc_send = Instant::now() - Duration::from_millis(50);
+            let mut waiting_for_idr = true;
             while !stop_vid.load(Ordering::Relaxed) {
                 if last_ping.elapsed() >= Duration::from_secs(1) {
                     last_ping = Instant::now();
@@ -1759,11 +1800,19 @@ impl NativeRuntimeState {
                         )
                         .await;
                 }
-                if pc_vid.take_video_loss_detected()
-                    && last_pli_sent.elapsed() >= Duration::from_millis(700)
-                {
-                    let _ = pc_vid.send_keyframe_request().await;
-                    last_pli_sent = Instant::now();
+                let loss_delta = pc_vid.take_video_loss_delta();
+                if loss_delta > 0 {
+                    waiting_for_idr = true;
+                    if last_pli_sent.elapsed() >= Duration::from_millis(250) {
+                        let _ = pc_vid.send_keyframe_request().await;
+                        let _ = pc_vid
+                            .send_channel_message(
+                                ChannelKind::Telemetry,
+                                Bytes::from(format!("LOSS:{loss_delta}")),
+                            )
+                            .await;
+                        last_pli_sent = Instant::now();
+                    }
                 }
                 let Some((first_au, _)) = pc_vid
                     .recv_video_access_unit(Duration::from_millis(200))
@@ -1784,6 +1833,15 @@ impl NativeRuntimeState {
                         newest_idr_idx = Some(batch.len());
                     }
                     batch.push(newer_au);
+                }
+                if newest_idr_idx.is_some() {
+                    waiting_for_idr = false;
+                } else if waiting_for_idr {
+                    if last_pli_sent.elapsed() >= Duration::from_millis(350) {
+                        let _ = pc_vid.send_keyframe_request().await;
+                        last_pli_sent = Instant::now();
+                    }
+                    continue;
                 }
                 let start_idx = newest_idr_idx.unwrap_or(0);
 
@@ -1901,6 +1959,7 @@ impl NativeRuntimeState {
                     handle_incoming_channel_message(
                         msg,
                         &snap_vdata,
+                        None,
                         None,
                         None,
                         None,

@@ -7,6 +7,28 @@ use remotex_input::{
     InputController, InputPermissionStatus, KeyboardEvent, MouseButton, NormalizedPointerEvent,
     ScrollDelta,
 };
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const TOPOLOGY_CACHE_TTL: Duration = Duration::from_secs(3);
+const DESKTOP_ACCESS_CACHE_TTL: Duration = Duration::from_secs(1);
+
+fn topology_cache() -> &'static Mutex<Option<(Instant, DisplayTopology)>> {
+    static CACHE: OnceLock<Mutex<Option<(Instant, DisplayTopology)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn desktop_access_cache() -> &'static Mutex<Option<(Instant, bool)>> {
+    static CACHE: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+#[cfg(target_os = "windows")]
+fn invalidate_desktop_access_cache() {
+    if let Ok(mut guard) = desktop_access_cache().lock() {
+        *guard = None;
+    }
+}
 
 /// Maps canonical DOM `KeyboardEvent.code` values to Set-1 PC keyboard scancodes.
 pub fn dom_code_to_win_scancode(code: &str) -> Option<(u16, bool)> {
@@ -75,10 +97,38 @@ pub fn dom_code_to_win_scancode(code: &str) -> Option<(u16, bool)> {
 pub struct WindowsInputController;
 
 impl WindowsInputController {
+    fn is_input_desktop_granted_cached() -> bool {
+        let now = Instant::now();
+        if let Ok(guard) = desktop_access_cache().lock() {
+            if let Some((checked_at, allowed)) = *guard {
+                if now.duration_since(checked_at) < DESKTOP_ACCESS_CACHE_TTL {
+                    return allowed;
+                }
+            }
+        }
+        let allowed = crate::permissions::is_input_desktop_accessible() == Some(true);
+        if let Ok(mut guard) = desktop_access_cache().lock() {
+            *guard = Some((now, allowed));
+        }
+        allowed
+    }
+
     fn map_virtual_desk(display_id: u32, nx: f32, ny: f32) -> CoreResult<(i32, i32)> {
+        let now = Instant::now();
+        if let Ok(guard) = topology_cache().lock() {
+            if let Some((cached_at, topo)) = guard.as_ref() {
+                if now.duration_since(*cached_at) < TOPOLOGY_CACHE_TTL {
+                    return topo.map_normalized_to_win32_virtual_desk(display_id, nx, ny);
+                }
+            }
+        }
         let displays = crate::capture::enumerate_windows_displays()?;
         let topo = DisplayTopology::from_displays(displays)?;
-        topo.map_normalized_to_win32_virtual_desk(display_id, nx, ny)
+        let pt = topo.map_normalized_to_win32_virtual_desk(display_id, nx, ny)?;
+        if let Ok(mut guard) = topology_cache().lock() {
+            *guard = Some((now, topo));
+        }
+        Ok(pt)
     }
 }
 
@@ -92,7 +142,7 @@ impl InputController for WindowsInputController {
     }
 
     fn inject_pointer(&self, event: NormalizedPointerEvent) -> CoreResult<()> {
-        if self.permission_status() != InputPermissionStatus::Granted {
+        if !Self::is_input_desktop_granted_cached() {
             return Err(CoreError::PermissionDenied(
                 "Windows input desktop unavailable (UAC/Secure Desktop or non-Windows host)."
                     .to_string(),
@@ -132,6 +182,7 @@ impl InputController for WindowsInputController {
             };
             let sent = unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
             if sent == 0 {
+                invalidate_desktop_access_cache();
                 return Err(CoreError::PermissionDenied(
                     "SendInput blocked by Windows UIPI or Secure Desktop.".to_string(),
                 ));
@@ -148,7 +199,7 @@ impl InputController for WindowsInputController {
     }
 
     fn inject_scroll(&self, delta: ScrollDelta) -> CoreResult<()> {
-        if self.permission_status() != InputPermissionStatus::Granted {
+        if !Self::is_input_desktop_granted_cached() {
             return Err(CoreError::PermissionDenied(
                 "Windows input desktop unavailable.".to_string(),
             ));
@@ -200,7 +251,7 @@ impl InputController for WindowsInputController {
     }
 
     fn inject_keyboard(&self, event: KeyboardEvent) -> CoreResult<()> {
-        if self.permission_status() != InputPermissionStatus::Granted {
+        if !Self::is_input_desktop_granted_cached() {
             return Err(CoreError::PermissionDenied(
                 "Windows input desktop unavailable.".to_string(),
             ));
@@ -234,6 +285,7 @@ impl InputController for WindowsInputController {
             };
             let sent = unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
             if sent == 0 {
+                invalidate_desktop_access_cache();
                 return Err(CoreError::PermissionDenied(
                     "SendInput keyboard injection blocked by UIPI.".to_string(),
                 ));

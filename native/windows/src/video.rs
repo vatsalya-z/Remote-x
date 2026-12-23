@@ -103,7 +103,8 @@ mod win_impl {
     use windows::core::{Interface, HRESULT};
     use windows::Win32::Foundation::{VARIANT_BOOL, VARIANT_TRUE};
     use windows::Win32::Media::MediaFoundation::{
-        eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Main, CODECAPI_AVEncCommonMeanBitRate,
+        eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Main, CODECAPI_AVEncCommonBufferSize,
+        CODECAPI_AVEncCommonMaxBitRate, CODECAPI_AVEncCommonMeanBitRate,
         CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount,
         CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode,
         ICodecAPI, IMFActivate, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform,
@@ -483,6 +484,10 @@ mod win_impl {
                         .map_err(|e| {
                             CoreError::Internal(format!("ICodecAPI bitrate update failed: {e}"))
                         })?;
+                    let peak_bps = clamped.saturating_mul(5) / 4;
+                    let vbv_bytes = (clamped / 4).max(64 * 1024);
+                    let _ = api.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &variant_u32(peak_bps));
+                    let _ = api.SetValue(&CODECAPI_AVEncCommonBufferSize, &variant_u32(vbv_bytes));
                 }
             }
             Ok(())
@@ -568,6 +573,10 @@ mod win_impl {
                 &CODECAPI_AVEncCommonMeanBitRate,
                 &variant_u32(config.bitrate_bps),
             );
+            let peak_bps = config.bitrate_bps.saturating_mul(5) / 4;
+            let vbv_bytes = (config.bitrate_bps / 4).max(64 * 1024);
+            let _ = api.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &variant_u32(peak_bps));
+            let _ = api.SetValue(&CODECAPI_AVEncCommonBufferSize, &variant_u32(vbv_bytes));
             let _ = api.SetValue(
                 &CODECAPI_AVEncMPVGOPSize,
                 &variant_u32(config.keyframe_interval_frames),

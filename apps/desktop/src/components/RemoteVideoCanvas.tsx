@@ -177,6 +177,7 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
     const lastAvccDescRef = useRef<Uint8Array | null>(null);
     const lastWebCodecsErrAtRef = useRef<number>(0);
     const webCodecsErrCountRef = useRef<number>(0);
+    const webCodecsDecodedOnceRef = useRef<boolean>(false);
     const lastQueueResetAtRef = useRef<number>(0);
     const lastInitKeyframeReqAtRef = useRef<number>(0);
     const pendingFrameRef = useRef<VideoFrame | null>(null);
@@ -197,6 +198,8 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
     const hudRenderSpanRef = useRef<HTMLSpanElement | null>(null);
     const pendingMoveRef = useRef<[number, number] | null>(null);
     const moveRafRef = useRef<number | null>(null);
+    const pendingScrollRef = useRef<[number, number]>([0, 0]);
+    const scrollRafRef = useRef<number | null>(null);
     const heldKeysRef = useRef<Set<string>>(new Set());
 
     const recordRenderMs = (ms: number) => {
@@ -271,6 +274,11 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
           moveRafRef.current = null;
         }
         pendingMoveRef.current = null;
+        if (scrollRafRef.current !== null) {
+          cancelAnimationFrame(scrollRafRef.current);
+          scrollRafRef.current = null;
+        }
+        pendingScrollRef.current = [0, 0];
         releaseHeldInputs();
       };
     }, []);
@@ -381,11 +389,19 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
 
     const handleTransientOrFallback = (reason: string) => {
       const now = performance.now();
+      // Once WebCodecs has successfully decoded a frame, NEVER permanently downgrade to
+      // uncompressed WebGL2 NV12 (~93 MB/s IPC). Recover cleanly with a fresh IDR instead.
+      if (webCodecsDecodedOnceRef.current) {
+        closeDecoderOnly();
+        if (onRequestKeyframe && now - lastWebCodecsErrAtRef.current > 250) {
+          lastWebCodecsErrAtRef.current = now;
+          onRequestKeyframe();
+        }
+        return;
+      }
       if (now - lastWebCodecsErrAtRef.current > 5000) {
         webCodecsErrCountRef.current = 0;
       }
-      // Allow up to 2 transient recoveries within 5 seconds (or spaced > 1.5s apart)
-      // before permanently falling back to WebGL2 NV12.
       if (
         onRequestKeyframe &&
         (now - lastWebCodecsErrAtRef.current > 1500 || webCodecsErrCountRef.current < 2)
@@ -428,6 +444,7 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
         try {
           const dec = new VideoDecoder({
             output(frame) {
+              webCodecsDecodedOnceRef.current = true;
               if (pendingFrameRef.current) {
                 pendingFrameRef.current.close();
               }
@@ -682,18 +699,33 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
       );
     };
 
-    const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-      if (!inputEnabled || !onInputEvent) return;
-      e.preventDefault();
-      onInputEvent(
+    const flushPendingScroll = () => {
+      scrollRafRef.current = null;
+      const emit = onInputEventRef.current;
+      const [dx, dy] = pendingScrollRef.current;
+      pendingScrollRef.current = [0, 0];
+      if (!emit || (dx === 0 && dy === 0)) return;
+      emit(
         {
           kind: 'scroll',
-          display_id: displayId,
-          delta_x: Math.max(-500, Math.min(500, -e.deltaX)),
-          delta_y: Math.max(-500, Math.min(500, -e.deltaY)),
+          display_id: displayIdRef.current,
+          delta_x: Math.max(-500, Math.min(500, dx)),
+          delta_y: Math.max(-500, Math.min(500, dy)),
         },
         true,
       );
+    };
+
+    const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+      if (!inputEnabled || !onInputEvent) return;
+      e.preventDefault();
+      pendingScrollRef.current = [
+        pendingScrollRef.current[0] - e.deltaX,
+        pendingScrollRef.current[1] - e.deltaY,
+      ];
+      if (scrollRafRef.current === null) {
+        scrollRafRef.current = requestAnimationFrame(flushPendingScroll);
+      }
     };
 
     const handleKey = (e: React.KeyboardEvent<HTMLCanvasElement>, pressed: boolean) => {

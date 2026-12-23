@@ -11,6 +11,9 @@ pub struct H264RtpDepacketizer {
     fu_buffer: Vec<u8>,
     fu_in_progress: bool,
     last_timestamp: Option<u32>,
+    last_seq: Option<u16>,
+    au_corrupted: bool,
+    corrupted_aus_dropped: u64,
 }
 
 impl H264RtpDepacketizer {
@@ -18,19 +21,47 @@ impl H264RtpDepacketizer {
         Self::default()
     }
 
-    /// Feeds one incoming RTP packet; returns `Some(annexb_access_unit)` whenever a frame
-    /// completes (RTP marker bit set or timestamp advances).
+    /// Returns and resets the number of corrupted access units discarded due to RTP loss.
+    pub fn take_corrupted_dropped(&mut self) -> u64 {
+        let count = self.corrupted_aus_dropped;
+        self.corrupted_aus_dropped = 0;
+        count
+    }
+
+    /// Feeds one incoming RTP packet; returns `Some(annexb_access_unit)` whenever a complete,
+    /// uncorrupted frame finishes (RTP marker bit set or timestamp advances).
     pub fn push_packet(&mut self, pkt: &RtpPacket) -> Option<Vec<u8>> {
         let payload = pkt.payload.as_ref();
         if payload.is_empty() {
             return None;
         }
 
+        let seq = pkt.header.sequence_number;
+        let seq_gap = if let Some(prev_seq) = self.last_seq {
+            let diff = seq.wrapping_sub(prev_seq);
+            diff > 1 && diff < 1000
+        } else {
+            false
+        };
+        self.last_seq = Some(seq);
+
         let ts = pkt.header.timestamp;
         let mut completed: Option<Vec<u8>> = None;
         if let Some(prev_ts) = self.last_timestamp {
-            if ts != prev_ts && !self.current_au.is_empty() {
-                completed = Some(std::mem::take(&mut self.current_au));
+            if ts != prev_ts {
+                if !self.current_au.is_empty() {
+                    if self.au_corrupted {
+                        self.current_au.clear();
+                        self.corrupted_aus_dropped = self.corrupted_aus_dropped.saturating_add(1);
+                    } else {
+                        completed = Some(std::mem::take(&mut self.current_au));
+                    }
+                }
+                self.au_corrupted = false;
+                self.fu_buffer.clear();
+                self.fu_in_progress = false;
+            } else if seq_gap {
+                self.au_corrupted = true;
                 self.fu_buffer.clear();
                 self.fu_in_progress = false;
             }
@@ -77,6 +108,8 @@ impl H264RtpDepacketizer {
                     self.fu_in_progress = true;
                 } else if self.fu_in_progress {
                     self.fu_buffer.extend_from_slice(&payload[2..]);
+                } else {
+                    self.au_corrupted = true;
                 }
 
                 if end_bit && self.fu_in_progress {
@@ -89,8 +122,18 @@ impl H264RtpDepacketizer {
             _ => {}
         }
 
-        if pkt.header.marker && !self.current_au.is_empty() {
-            return Some(std::mem::take(&mut self.current_au));
+        if pkt.header.marker {
+            if self.au_corrupted {
+                self.current_au.clear();
+                self.fu_buffer.clear();
+                self.fu_in_progress = false;
+                self.au_corrupted = false;
+                self.corrupted_aus_dropped = self.corrupted_aus_dropped.saturating_add(1);
+                return completed;
+            }
+            if !self.current_au.is_empty() {
+                return Some(std::mem::take(&mut self.current_au));
+            }
         }
         completed
     }
@@ -118,6 +161,7 @@ mod tests {
         assert!(depkt
             .push_packet(&RtpPacket {
                 header: Header {
+                    sequence_number: 1,
                     timestamp: 9000,
                     marker: false,
                     ..Default::default()
@@ -132,6 +176,7 @@ mod tests {
         assert!(depkt
             .push_packet(&RtpPacket {
                 header: Header {
+                    sequence_number: 2,
                     timestamp: 9000,
                     marker: false,
                     ..Default::default()
@@ -143,6 +188,7 @@ mod tests {
         let au = depkt
             .push_packet(&RtpPacket {
                 header: Header {
+                    sequence_number: 3,
                     timestamp: 9000,
                     marker: true,
                     ..Default::default()
@@ -156,5 +202,51 @@ mod tests {
         assert_eq!(nalus[0], &sps);
         assert_eq!(nalus[1], &pps);
         assert_eq!(nalus[2], &[0x65, 0x11, 0x22, 0x33, 0x44]);
+    }
+
+    #[test]
+    fn drops_corrupted_fua_when_rtp_sequence_gap_occurs() {
+        let mut depkt = H264RtpDepacketizer::new();
+
+        // Start FU-A packet seq=10
+        assert!(depkt
+            .push_packet(&RtpPacket {
+                header: Header {
+                    sequence_number: 10,
+                    timestamp: 18000,
+                    marker: false,
+                    ..Default::default()
+                },
+                payload: Bytes::from(vec![0x7C, 0x85, 0xAA, 0xBB]),
+            })
+            .is_none());
+
+        // Middle packet seq=11 dropped -> end packet arrives with seq=12
+        assert!(depkt
+            .push_packet(&RtpPacket {
+                header: Header {
+                    sequence_number: 12,
+                    timestamp: 18000,
+                    marker: true,
+                    ..Default::default()
+                },
+                payload: Bytes::from(vec![0x7C, 0x45, 0xCC, 0xDD]),
+            })
+            .is_none());
+        assert!(depkt.take_corrupted_dropped() >= 1);
+
+        // Next complete frame (seq=13, single NALU) reassembles cleanly
+        let clean = depkt
+            .push_packet(&RtpPacket {
+                header: Header {
+                    sequence_number: 13,
+                    timestamp: 21000,
+                    marker: true,
+                    ..Default::default()
+                },
+                payload: Bytes::from(vec![0x65, 0x01, 0x02]),
+            })
+            .expect("clean next AU");
+        assert_eq!(parse_annexb_nalus(&clean), vec![&[0x65, 0x01, 0x02][..]]);
     }
 }

@@ -219,7 +219,7 @@ impl ScreenCapturer for WindowsScreenCapturer {
                     let mut frame_info = DXGI_OUTDUPL_FRAME_INFO::default();
                     let mut resource = None;
                     let hr =
-                        unsafe { active_dupl.AcquireNextFrame(50, &mut frame_info, &mut resource) };
+                        unsafe { active_dupl.AcquireNextFrame(16, &mut frame_info, &mut resource) };
                     if let Err(e) = hr {
                         if e.code() == DXGI_ERROR_ACCESS_LOST {
                             dupl = None;
@@ -271,13 +271,23 @@ impl ScreenCapturer for WindowsScreenCapturer {
                                     let mut data = vec![0u8; row_bytes * h as usize];
                                     let src_base = mapped.pData as *const u8;
                                     let src_pitch = mapped.RowPitch as usize;
-                                    for r in 0..h as usize {
+                                    if src_pitch == row_bytes {
                                         unsafe {
                                             std::ptr::copy_nonoverlapping(
-                                                src_base.add(r * src_pitch),
-                                                data.as_mut_ptr().add(r * row_bytes),
-                                                row_bytes,
+                                                src_base,
+                                                data.as_mut_ptr(),
+                                                row_bytes * h as usize,
                                             );
+                                        }
+                                    } else {
+                                        for r in 0..h as usize {
+                                            unsafe {
+                                                std::ptr::copy_nonoverlapping(
+                                                    src_base.add(r * src_pitch),
+                                                    data.as_mut_ptr().add(r * row_bytes),
+                                                    row_bytes,
+                                                );
+                                            }
                                         }
                                     }
                                     unsafe { context.Unmap(st, 0) };

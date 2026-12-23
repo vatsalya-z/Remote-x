@@ -414,7 +414,12 @@ impl WebRtcTransportSession {
                         prev_transit_90k = Some(transit);
 
                         let pkt: RtpPacket = rtp_pkt;
-                        if let Some(au) = depkt.push_packet(&pkt) {
+                        let au_opt = depkt.push_packet(&pkt);
+                        let dropped_bad = depkt.take_corrupted_dropped();
+                        if dropped_bad > 0 {
+                            au_drop_cnt.fetch_add(dropped_bad, Ordering::Relaxed);
+                        }
+                        if let Some(au) = au_opt {
                             au_cnt.fetch_add(1, Ordering::Relaxed);
                             if au_tx.try_send((au, Instant::now())).is_err() {
                                 au_drop_cnt.fetch_add(1, Ordering::Relaxed);
@@ -681,11 +686,15 @@ impl WebRtcTransportSession {
             .and_then(|mut rx| rx.try_recv().ok())
     }
 
-    pub fn take_video_loss_detected(&self) -> bool {
+    pub fn take_video_loss_delta(&self) -> u64 {
         let total = self.rtp_packets_lost.load(Ordering::Relaxed)
             + self.au_dropped_count.load(Ordering::Relaxed);
         let prev = self.last_reported_loss.swap(total, Ordering::Relaxed);
-        total > prev
+        total.saturating_sub(prev)
+    }
+
+    pub fn take_video_loss_detected(&self) -> bool {
+        self.take_video_loss_delta() > 0
     }
 
     pub async fn is_relayed(&self) -> bool {
