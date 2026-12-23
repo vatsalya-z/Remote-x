@@ -6,6 +6,7 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]'],
   [/postgresql:\/\/[^@\s]+@/gi, 'postgresql://[REDACTED]@'],
   [/TURN_SHARED_SECRET=[^\s]+/gi, 'TURN_SHARED_SECRET=[REDACTED]'],
+  [/TURN_STATIC_CREDENTIAL=[^\s]+/gi, 'TURN_STATIC_CREDENTIAL=[REDACTED]'],
   [/turn_secret=[^\s&]+/gi, 'turn_secret=[REDACTED]'],
   [/SUPABASE_SECRET_KEY=[^\s]+/gi, 'SUPABASE_SECRET_KEY=[REDACTED]'],
   [/SUPABASE_PUBLISHABLE_KEY=[^\s]+/gi, 'SUPABASE_PUBLISHABLE_KEY=[REDACTED]'],

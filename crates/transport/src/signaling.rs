@@ -136,6 +136,7 @@ impl SignalingClient {
         identity_mgr: Arc<DeviceIdentityManager<S>>,
         auto_reconnect: bool,
     ) -> CoreResult<Self> {
+        crate::ensure_rustls_crypto_provider();
         let ws_url = ws_url.into();
         let summary = identity_mgr.load_or_create()?;
         if summary.status == remotex_device_identity::DeviceIdentityStatus::Revoked {

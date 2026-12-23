@@ -27,3 +27,13 @@ pub use webrtc_session::{
     DataChannelLabels, IceTransportPolicyMode, IncomingChannelMessage, TransportSession,
     TransportStats, WebRtcSessionConfig, WebRtcTransportSession,
 };
+
+/// Installs the process-wide `rustls` `aws-lc-rs` crypto provider once.
+/// Required when both `aws-lc-rs` and `ring` are present in the dependency graph
+/// so `wss://` (`tokio-tungstenite`) and DTLS/TLS calls never panic before WebRTC init.
+pub fn ensure_rustls_crypto_provider() {
+    static RUSTLS_INIT: std::sync::Once = std::sync::Once::new();
+    RUSTLS_INIT.call_once(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+}

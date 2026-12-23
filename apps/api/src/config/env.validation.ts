@@ -9,6 +9,8 @@ export interface ValidatedEnvConfig {
   STUN_URLS: string[];
   TURN_URLS: string[];
   TURN_SHARED_SECRET?: string;
+  TURN_STATIC_USERNAME?: string;
+  TURN_STATIC_CREDENTIAL?: string;
   TURN_CREDENTIAL_TTL_SECONDS: number;
   CORS_ORIGINS: string[];
   BILLING_RAZORPAY_WEBHOOK_SECRET?: string;
@@ -66,6 +68,18 @@ export function validateEnv(raw: Record<string, unknown>): ValidatedEnvConfig {
   const stunUrls = splitCsv(raw.STUN_URLS);
   const turnUrls = splitCsv(raw.TURN_URLS);
   const turnSharedSecret = optionalNonEmpty(raw.TURN_SHARED_SECRET);
+  const turnStaticUsername = optionalNonEmpty(raw.TURN_STATIC_USERNAME);
+  const turnStaticCredential = optionalNonEmpty(raw.TURN_STATIC_CREDENTIAL);
+  if (Boolean(turnStaticUsername) !== Boolean(turnStaticCredential)) {
+    throw new Error(
+      'TURN_STATIC_USERNAME and TURN_STATIC_CREDENTIAL must both be set together (for external TURN providers like Metered.ca).',
+    );
+  }
+  if (turnStaticUsername && turnUrls.length === 0) {
+    throw new Error(
+      'TURN_URLS must be set when using TURN_STATIC_USERNAME / TURN_STATIC_CREDENTIAL.',
+    );
+  }
 
   const ttlRaw =
     raw.TURN_CREDENTIAL_TTL_SECONDS === undefined || raw.TURN_CREDENTIAL_TTL_SECONDS === ''
@@ -155,6 +169,8 @@ export function validateEnv(raw: Record<string, unknown>): ValidatedEnvConfig {
     STUN_URLS: stunUrls,
     TURN_URLS: turnUrls,
     TURN_SHARED_SECRET: turnSharedSecret,
+    TURN_STATIC_USERNAME: turnStaticUsername,
+    TURN_STATIC_CREDENTIAL: turnStaticCredential,
     TURN_CREDENTIAL_TTL_SECONDS: turnTtl,
     CORS_ORIGINS: corsOrigins,
     BILLING_RAZORPAY_WEBHOOK_SECRET: razorpayWebhookSecret,

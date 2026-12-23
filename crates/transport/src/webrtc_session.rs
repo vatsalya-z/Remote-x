@@ -181,10 +181,7 @@ pub struct WebRtcTransportSession {
 
 impl WebRtcTransportSession {
     pub async fn new(cfg: WebRtcSessionConfig) -> CoreResult<Self> {
-        static RUSTLS_INIT: std::sync::Once = std::sync::Once::new();
-        RUSTLS_INIT.call_once(|| {
-            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        });
+        crate::ensure_rustls_crypto_provider();
 
         let peer_public_key = decode_public_key_b64(&cfg.peer_public_key_b64)?;
 

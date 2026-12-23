@@ -41,6 +41,8 @@ export class RelayService {
   private readonly stunUrls: string[];
   private readonly turnUrls: string[];
   private readonly turnSharedSecret: string;
+  private readonly turnStaticUsername?: string;
+  private readonly turnStaticCredential?: string;
   private readonly ttlSeconds: number;
   private readonly primaryRegion: TurnRegionCode;
   private readonly regions = new Map<TurnRegionCode, TurnRegionState>();
@@ -53,6 +55,12 @@ export class RelayService {
     this.turnUrls = config?.get<string[]>('TURN_URLS') ?? [];
     this.turnSharedSecret =
       config?.get<string>('TURN_SHARED_SECRET') ?? 'ephemeral-dev-only-turn-hmac-secret';
+    const staticUser = config?.get<string>('TURN_STATIC_USERNAME')?.trim();
+    const staticCred = config?.get<string>('TURN_STATIC_CREDENTIAL')?.trim();
+    if (staticUser && staticCred) {
+      this.turnStaticUsername = staticUser;
+      this.turnStaticCredential = staticCred;
+    }
     this.ttlSeconds = config?.get<number>('TURN_CREDENTIAL_TTL_SECONDS') ?? 600;
     this.primaryRegion = config?.get<TurnRegionCode>('REMOTEX_REGION') ?? 'ap-south-1';
 
@@ -150,8 +158,7 @@ export class RelayService {
     const now = params.nowUnixSeconds ?? Math.floor(Date.now() / 1000);
     const ttl = Math.max(1, Math.min(3600, params.overrideTtlSeconds ?? this.ttlSeconds));
     const expiresAtUnix = now + ttl;
-    const username = `${expiresAtUnix}:${params.sessionId}`;
-    const credential = createHmac('sha1', this.turnSharedSecret).update(username).digest('base64');
+    const { username, credential } = this.resolveTurnAuth(params.sessionId, expiresAtUnix);
 
     const iceServers: IceServerEntry[] = [];
     if (this.stunUrls.length > 0) {
@@ -180,8 +187,7 @@ export class RelayService {
     const now = nowUnixSeconds ?? Math.floor(Date.now() / 1000);
     const ttl = Math.max(1, Math.min(3600, overrideTtlSeconds ?? this.ttlSeconds));
     const expiresAtUnix = now + ttl;
-    const username = `${expiresAtUnix}:${sessionId}`;
-    const credential = createHmac('sha1', this.turnSharedSecret).update(username).digest('base64');
+    const { username, credential } = this.resolveTurnAuth(sessionId, expiresAtUnix);
 
     const iceServers: IceServerEntry[] = [];
     if (this.stunUrls.length > 0) {
@@ -212,6 +218,21 @@ export class RelayService {
     }
     const expected = createHmac('sha1', this.turnSharedSecret).update(username).digest('base64');
     return expected === credential;
+  }
+
+  private resolveTurnAuth(
+    sessionId: string,
+    expiresAtUnix: number,
+  ): { username: string; credential: string } {
+    if (this.turnStaticUsername && this.turnStaticCredential) {
+      return {
+        username: this.turnStaticUsername,
+        credential: this.turnStaticCredential,
+      };
+    }
+    const username = `${expiresAtUnix}:${sessionId}`;
+    const credential = createHmac('sha1', this.turnSharedSecret).update(username).digest('base64');
+    return { username, credential };
   }
 
   private pushRegionMetric(region: TurnRegionCode): void {
