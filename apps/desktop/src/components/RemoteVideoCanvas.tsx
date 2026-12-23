@@ -178,6 +178,7 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
     const lastWebCodecsErrAtRef = useRef<number>(0);
     const webCodecsErrCountRef = useRef<number>(0);
     const lastQueueResetAtRef = useRef<number>(0);
+    const lastInitKeyframeReqAtRef = useRef<number>(0);
     const pendingFrameRef = useRef<VideoFrame | null>(null);
     const renderRafRef = useRef<number | null>(null);
     const glStateRef = useRef<{
@@ -417,6 +418,11 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
 
       if (!decoderRef.current) {
         if (!isKeyframe || !hasValidDesc || !avccDescription) {
+          const now = performance.now();
+          if (onRequestKeyframe && now - lastInitKeyframeReqAtRef.current > 800) {
+            lastInitKeyframeReqAtRef.current = now;
+            onRequestKeyframe();
+          }
           return;
         }
         try {

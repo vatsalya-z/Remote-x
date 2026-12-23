@@ -232,6 +232,14 @@ impl ScreenCapturer for WindowsScreenCapturer {
                         queue.set_error(format!("AcquireNextFrame error: {e}"));
                         break;
                     }
+                    if seq > 0
+                        && frame_info.LastPresentTime == 0
+                        && frame_info.LastMouseUpdateTime == 0
+                    {
+                        let _ = unsafe { active_dupl.ReleaseFrame() };
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
                     if let Some(res) = resource {
                         if let Ok(tex) = res.cast::<ID3D11Texture2D>() {
                             let mut desc = D3D11_TEXTURE2D_DESC::default();

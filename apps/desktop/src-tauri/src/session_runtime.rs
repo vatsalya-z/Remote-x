@@ -34,9 +34,9 @@ use remotex_video::{
     annexb_to_avcc_vcl, build_avcc_extradata, contains_idr_nalu, extract_sps_pps_from_annexb,
 };
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-use remotex_video::{CongestionFramePacer, EncoderConfig, VideoEncoder};
+use remotex_video::{CongestionFramePacer, EncodedPacket, EncoderConfig, VideoEncoder};
 #[cfg(target_os = "macos")]
-use remotex_video::{EncodedPacket, H264PacketFormat, VideoDecoder};
+use remotex_video::{H264PacketFormat, VideoDecoder};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -1208,53 +1208,206 @@ impl NativeRuntimeState {
 
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             if allow_view {
-                let mut current_display_id = host_disp_media.load(Ordering::Relaxed);
-                #[cfg(target_os = "macos")]
-                let mut capturer = remotex_native_macos::MacOsScreenCapturer::new(2);
-                #[cfg(target_os = "windows")]
-                let mut capturer = remotex_native_windows::WindowsScreenCapturer::new(2);
-                if let Err(err) = capturer.start(CaptureConfig {
-                    display_id: current_display_id,
-                    target_fps: 60,
-                    include_cursor: true,
-                }) {
-                    snap_host.write().await.last_error = Some(err.to_string());
-                    return;
-                }
-                let enc_cfg = EncoderConfig {
-                    width: 1440,
-                    height: 900,
-                    target_fps: 30,
-                    bitrate_bps: 2_000_000,
-                    keyframe_interval_frames: 60,
-                };
-                #[cfg(target_os = "macos")]
-                let mut encoder =
-                    match remotex_native_macos::MacOsVideoToolboxEncoder::new(&enc_cfg) {
-                        Ok(e) => e,
-                        Err(err) => {
-                            snap_host.write().await.last_error = Some(err.to_string());
+                let target_bitrate = Arc::new(AtomicU32::new(2_000_000));
+                let target_fps = Arc::new(AtomicU32::new(30));
+                let kf_flag = Arc::new(AtomicBool::new(true));
+                let bp_flag = Arc::new(AtomicBool::new(false));
+                let dropped_counter = Arc::new(AtomicU64::new(0));
+                let thread_err: Arc<std::sync::Mutex<Option<String>>> =
+                    Arc::new(std::sync::Mutex::new(None));
+                let (pkt_tx, mut pkt_rx) =
+                    tokio::sync::mpsc::channel::<(EncodedPacket, u32, u32)>(2);
+
+                let stop_thread = Arc::clone(&stop_host);
+                let host_disp_thread = Arc::clone(&host_disp_media);
+                let br_thread = Arc::clone(&target_bitrate);
+                let fps_thread = Arc::clone(&target_fps);
+                let kf_thread = Arc::clone(&kf_flag);
+                let bp_thread = Arc::clone(&bp_flag);
+                let dropped_thread = Arc::clone(&dropped_counter);
+                let err_thread = Arc::clone(&thread_err);
+
+                let capture_fps = if cfg!(target_os = "windows") { 30 } else { 60 };
+                let spawn_res = std::thread::Builder::new()
+                    .name("remotex-host-media".into())
+                    .spawn(move || {
+                        let mut current_display_id = host_disp_thread.load(Ordering::Relaxed);
+                        #[cfg(target_os = "macos")]
+                        let mut capturer = remotex_native_macos::MacOsScreenCapturer::new(2);
+                        #[cfg(target_os = "windows")]
+                        let mut capturer = remotex_native_windows::WindowsScreenCapturer::new(2);
+                        if let Err(err) = capturer.start(CaptureConfig {
+                            display_id: current_display_id,
+                            target_fps: capture_fps,
+                            include_cursor: true,
+                        }) {
+                            if let Ok(mut g) = err_thread.lock() {
+                                *g = Some(err.to_string());
+                            }
                             return;
                         }
-                    };
-                #[cfg(target_os = "windows")]
-                let mut encoder = match remotex_native_windows::WindowsMfEncoder::new(&enc_cfg) {
-                    Ok(e) => e,
-                    Err(err) => {
-                        snap_host.write().await.last_error = Some(err.to_string());
-                        return;
-                    }
-                };
-                let mut pacer = CongestionFramePacer::new(30, 128 * 1024);
+                        let enc_cfg = EncoderConfig {
+                            width: 1440,
+                            height: 900,
+                            target_fps: 30,
+                            bitrate_bps: 2_000_000,
+                            keyframe_interval_frames: 60,
+                        };
+                        #[cfg(target_os = "macos")]
+                        let mut encoder =
+                            match remotex_native_macos::MacOsVideoToolboxEncoder::new(&enc_cfg) {
+                                Ok(e) => e,
+                                Err(err) => {
+                                    if let Ok(mut g) = err_thread.lock() {
+                                        *g = Some(err.to_string());
+                                    }
+                                    let _ = capturer.stop();
+                                    return;
+                                }
+                            };
+                        #[cfg(target_os = "windows")]
+                        let mut encoder =
+                            match remotex_native_windows::WindowsMfEncoder::new(&enc_cfg) {
+                                Ok(e) => e,
+                                Err(err) => {
+                                    if let Ok(mut g) = err_thread.lock() {
+                                        *g = Some(err.to_string());
+                                    }
+                                    let _ = capturer.stop();
+                                    return;
+                                }
+                            };
+
+                        let mut pacer = CongestionFramePacer::new(30, 128 * 1024);
+                        let mut applied_bitrate: u32 = 2_000_000;
+                        let mut applied_fps: u32 = 30;
+                        let mut channel_drops: u64 = 0;
+                        let mut consecutive_encode_errors: u32 = 0;
+
+                        while !stop_thread.load(Ordering::Relaxed) {
+                            let desired_display = host_disp_thread.load(Ordering::Relaxed);
+                            if desired_display != current_display_id {
+                                let _ = capturer.stop();
+                                current_display_id = desired_display;
+                                if let Err(err) = capturer.start(CaptureConfig {
+                                    display_id: current_display_id,
+                                    target_fps: capture_fps,
+                                    include_cursor: true,
+                                }) {
+                                    if let Ok(mut g) = err_thread.lock() {
+                                        *g = Some(format!(
+                                            "Display switch failed ({current_display_id}): {err}"
+                                        ));
+                                    }
+                                    break;
+                                }
+                                let _ = encoder.request_keyframe();
+                            }
+
+                            let next_bps = br_thread.load(Ordering::Relaxed);
+                            if next_bps != applied_bitrate {
+                                let _ = encoder.set_bitrate_bps(next_bps);
+                                applied_bitrate = next_bps;
+                            }
+                            let next_fps = fps_thread.load(Ordering::Relaxed);
+                            if next_fps != applied_fps {
+                                pacer.set_target_fps(next_fps);
+                                applied_fps = next_fps;
+                            }
+                            if kf_thread.swap(false, Ordering::Relaxed) {
+                                let _ = encoder.request_keyframe();
+                            }
+
+                            match capturer.next_frame(Duration::from_millis(25)) {
+                                Ok(Some(frame)) => {
+                                    let queued_bytes = if bp_thread.load(Ordering::Relaxed) {
+                                        256 * 1024
+                                    } else {
+                                        0
+                                    };
+                                    if !pacer.should_encode(frame.timestamp_us, queued_bytes) {
+                                        dropped_thread.store(
+                                            pacer.total_dropped()
+                                                + capturer.status().frames_dropped_backpressure
+                                                + channel_drops,
+                                            Ordering::Relaxed,
+                                        );
+                                        continue;
+                                    }
+                                    if pacer.take_keyframe_needed() {
+                                        let _ = encoder.request_keyframe();
+                                    }
+                                    let fw = frame.width;
+                                    let fh = frame.height;
+                                    match encoder.encode(&frame) {
+                                        Ok(Some(pkt)) => {
+                                            consecutive_encode_errors = 0;
+                                            match pkt_tx.try_send((pkt, fw, fh)) {
+                                                Ok(()) => {}
+                                                Err(
+                                                    tokio::sync::mpsc::error::TrySendError::Full(_),
+                                                ) => {
+                                                    channel_drops = channel_drops.saturating_add(1);
+                                                    bp_thread.store(true, Ordering::Relaxed);
+                                                    kf_thread.store(true, Ordering::Relaxed);
+                                                }
+                                                Err(
+                                                    tokio::sync::mpsc::error::TrySendError::Closed(
+                                                        _,
+                                                    ),
+                                                ) => break,
+                                            }
+                                            dropped_thread.store(
+                                                pacer.total_dropped()
+                                                    + capturer.status().frames_dropped_backpressure
+                                                    + channel_drops,
+                                                Ordering::Relaxed,
+                                            );
+                                        }
+                                        Ok(None) => {
+                                            consecutive_encode_errors = 0;
+                                        }
+                                        Err(err) => {
+                                            consecutive_encode_errors =
+                                                consecutive_encode_errors.saturating_add(1);
+                                            if consecutive_encode_errors >= 5 {
+                                                if let Ok(mut g) = err_thread.lock() {
+                                                    *g = Some(err.to_string());
+                                                }
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                                Ok(None) => continue,
+                                Err(err) => {
+                                    if let Ok(mut g) = err_thread.lock() {
+                                        *g = Some(err.to_string());
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        let _ = capturer.stop();
+                    });
+
+                if let Err(err) = spawn_res {
+                    snap_host.write().await.last_error =
+                        Some(format!("Failed to start host media thread: {err}"));
+                    return;
+                }
+
                 let mut last_snap_write = Instant::now();
                 let mut last_adapt = Instant::now();
                 let mut current_bitrate: u32 = 2_000_000;
                 let mut current_fps: u32 = 30;
                 let mut slow_send_streak: u32 = 0;
-                let mut simulated_queue_bytes: usize = 0;
-                let mut consecutive_encode_errors: u32 = 0;
 
                 while !stop_host.load(Ordering::Relaxed) {
+                    if pc_ans.take_keyframe_requested() {
+                        kf_flag.store(true, Ordering::Relaxed);
+                    }
+
                     if last_adapt.elapsed() >= Duration::from_secs(1) {
                         last_adapt = Instant::now();
                         let st = pc_ans.stats().await;
@@ -1270,98 +1423,52 @@ impl NativeRuntimeState {
                             (60u32, 3_500_000u32)
                         };
                         if next_bps != current_bitrate {
-                            let _ = encoder.set_bitrate_bps(next_bps);
+                            target_bitrate.store(next_bps, Ordering::Relaxed);
                             current_bitrate = next_bps;
                         }
                         if next_fps != current_fps {
-                            pacer.set_target_fps(next_fps);
+                            target_fps.store(next_fps, Ordering::Relaxed);
                             current_fps = next_fps;
                         }
                     }
 
-                    let desired_display = host_disp_media.load(Ordering::Relaxed);
-                    if desired_display != current_display_id {
-                        let _ = capturer.stop();
-                        current_display_id = desired_display;
-                        if let Err(err) = capturer.start(CaptureConfig {
-                            display_id: current_display_id,
-                            target_fps: 60,
-                            include_cursor: true,
-                        }) {
-                            snap_host.write().await.last_error = Some(format!(
-                                "Display switch failed ({current_display_id}): {err}"
-                            ));
+                    match tokio::time::timeout(Duration::from_millis(50), pkt_rx.recv()).await {
+                        Ok(Some((pkt, fw, fh))) => {
+                            let enc_ms = pkt.encode_latency_us as f64 / 1000.0;
+                            let hw = pkt.hardware_accelerated;
+                            let send_t0 = Instant::now();
+                            let send_ok = pc_ans.send_video_packet(&pkt).await.is_ok();
+                            let send_ms = send_t0.elapsed().as_millis();
+                            if send_ms >= 25 {
+                                slow_send_streak = slow_send_streak.saturating_add(1);
+                                bp_flag.store(true, Ordering::Relaxed);
+                            } else {
+                                slow_send_streak = slow_send_streak.saturating_sub(1);
+                                bp_flag.store(false, Ordering::Relaxed);
+                            }
+                            if send_ok {
+                                frames_counter.fetch_add(1, Ordering::Relaxed);
+                                if last_snap_write.elapsed() >= Duration::from_millis(200) {
+                                    last_snap_write = Instant::now();
+                                    let mut s = snap_host.write().await;
+                                    s.video_width = fw;
+                                    s.video_height = fh;
+                                    s.encode_latency_ms = enc_ms;
+                                    s.encoder_hw_active = hw;
+                                    s.frames_dropped = dropped_counter.load(Ordering::Relaxed);
+                                }
+                            }
+                        }
+                        Ok(None) => {
+                            let err_msg = thread_err.lock().ok().and_then(|mut g| g.take());
+                            if let Some(msg) = err_msg {
+                                snap_host.write().await.last_error = Some(msg);
+                            }
                             break;
                         }
-                        let _ = encoder.request_keyframe();
-                    }
-
-                    if pc_ans.take_keyframe_requested() {
-                        let _ = encoder.request_keyframe();
-                    }
-
-                    match capturer.next_frame(Duration::from_millis(25)) {
-                        Ok(Some(frame)) => {
-                            if !pacer.should_encode(frame.timestamp_us, simulated_queue_bytes) {
-                                simulated_queue_bytes =
-                                    simulated_queue_bytes.saturating_sub(64 * 1024);
-                                continue;
-                            }
-                            if pacer.take_keyframe_needed() {
-                                let _ = encoder.request_keyframe();
-                            }
-                            let fw = frame.width;
-                            let fh = frame.height;
-                            match encoder.encode(&frame) {
-                                Ok(Some(pkt)) => {
-                                    consecutive_encode_errors = 0;
-                                    let enc_ms = pkt.encode_latency_us as f64 / 1000.0;
-                                    let hw = pkt.hardware_accelerated;
-                                    let send_t0 = Instant::now();
-                                    let send_ok = pc_ans.send_video_packet(&pkt).await.is_ok();
-                                    let send_ms = send_t0.elapsed().as_millis();
-                                    if send_ms >= 25 {
-                                        slow_send_streak = slow_send_streak.saturating_add(1);
-                                        simulated_queue_bytes = 256 * 1024;
-                                    } else {
-                                        slow_send_streak = slow_send_streak.saturating_sub(1);
-                                        simulated_queue_bytes = 0;
-                                    }
-                                    if send_ok {
-                                        frames_counter.fetch_add(1, Ordering::Relaxed);
-                                        if last_snap_write.elapsed() >= Duration::from_millis(200) {
-                                            last_snap_write = Instant::now();
-                                            let mut s = snap_host.write().await;
-                                            s.video_width = fw;
-                                            s.video_height = fh;
-                                            s.encode_latency_ms = enc_ms;
-                                            s.encoder_hw_active = hw;
-                                            s.frames_dropped = pacer.total_dropped()
-                                                + capturer.status().frames_dropped_backpressure;
-                                        }
-                                    }
-                                }
-                                Ok(None) => {
-                                    consecutive_encode_errors = 0;
-                                }
-                                Err(err) => {
-                                    consecutive_encode_errors =
-                                        consecutive_encode_errors.saturating_add(1);
-                                    if consecutive_encode_errors >= 5 {
-                                        snap_host.write().await.last_error = Some(err.to_string());
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        Ok(None) => continue,
-                        Err(err) => {
-                            snap_host.write().await.last_error = Some(err.to_string());
-                            break;
-                        }
+                        Err(_) => continue,
                     }
                 }
-                let _ = capturer.stop();
             }
             #[cfg(not(any(target_os = "macos", target_os = "windows")))]
             let _ = (display_id, host_disp_media, frames_counter, stop_host);

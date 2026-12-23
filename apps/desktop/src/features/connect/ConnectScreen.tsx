@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { NoticeBanner } from '../../components/NoticeBanner';
 import {
   RemoteVideoCanvas,
+  detectVideoRendererTier,
   type RemoteVideoCanvasHandle,
   type VideoRendererTier,
 } from '../../components/RemoteVideoCanvas';
@@ -40,9 +41,12 @@ export function ConnectScreen({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [rendererNotice, setRendererNotice] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<SessionRuntimeSnapshotDto | null>(null);
-  const [rendererTier, setRendererTier] = useState<VideoRendererTier>('unavailable');
+  const [_rendererTier, setRendererTier] = useState<VideoRendererTier>(() =>
+    detectVideoRendererTier(),
+  );
   const canvasRef = useRef<RemoteVideoCanvasHandle | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const requestedActiveIdrRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!initialTargetId) return;
@@ -81,6 +85,18 @@ export function ConnectScreen({
     return () => window.clearInterval(timer);
   }, [nativeActive]);
 
+  useEffect(() => {
+    if (!nativeActive) return;
+    if (snapshot?.role !== 'viewer' || snapshot.sessionState !== 'active') {
+      requestedActiveIdrRef.current = null;
+      return;
+    }
+    const key = snapshot.sessionId ?? 'active';
+    if (requestedActiveIdrRef.current === key) return;
+    requestedActiveIdrRef.current = key;
+    void requestSessionKeyframe();
+  }, [nativeActive, snapshot?.role, snapshot?.sessionState, snapshot?.sessionId]);
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setValidationError(null);
@@ -89,7 +105,9 @@ export function ConnectScreen({
 
     try {
       if (nativeActive) {
-        const mode = rendererTier === 'webcodecs' ? 'webcodecs' : 'webgl2-nv12';
+        const detected = detectVideoRendererTier();
+        setRendererTier(detected);
+        const mode = detected === 'webcodecs' ? 'webcodecs' : 'webgl2-nv12';
         await subscribeViewerVideo(mode, (bytes) => {
           canvasRef.current?.submitBinaryPacket(bytes);
         });
