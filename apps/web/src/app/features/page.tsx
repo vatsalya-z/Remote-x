@@ -1,42 +1,79 @@
 import type { Metadata } from 'next';
+import { ArchitectureSection3D } from '../../components/features/ArchitectureSection3D';
+import { FeatureGrid } from '../../components/features/FeatureGrid';
+import { FeaturesCTA } from '../../components/features/FeaturesCTA';
+import { FeaturesHero } from '../../components/features/FeaturesHero';
 
 export const metadata: Metadata = {
-  title: 'Features',
-  description: 'RemoteX cross-platform remote desktop, permission control, and WebRTC features.',
+  title: {
+    absolute: 'RemoteX Features | Secure Remote Desktop & Remote Support',
+  },
+  description:
+    'Explore RemoteX features for remote desktop access, secure device connections, remote support, and cross-platform remote access across Windows, macOS, and Linux.',
+  alternates: {
+    canonical: '/features',
+  },
+  openGraph: {
+    title: 'RemoteX Features | Secure Remote Desktop & Remote Support',
+    description:
+      'Explore RemoteX features for remote desktop access, secure device connections, remote support, and cross-platform remote access across Windows, macOS, and Linux.',
+    url: 'https://remotex.io/features',
+    siteName: 'RemoteX',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'RemoteX Features | Secure Remote Desktop & Remote Support',
+    description:
+      'Built on a native Rust engine, WebRTC DTLS-SRTP transport, and permission-first controls for Windows, macOS, and Linux.',
+  },
 };
 
 export default function FeaturesPage() {
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': 'https://remotex.io/features#webpage',
+        url: 'https://remotex.io/features',
+        name: 'RemoteX Features | Secure Remote Desktop & Remote Support',
+        description:
+          'Explore RemoteX features for remote desktop access, secure device connections, remote support, and cross-platform remote access across Windows, macOS, and Linux.',
+        isPartOf: { '@id': 'https://remotex.io/#website' },
+        inLanguage: 'en',
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': 'https://remotex.io/features#breadcrumb',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'Home',
+            item: 'https://remotex.io',
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Features',
+            item: 'https://remotex.io/features',
+          },
+        ],
+      },
+    ],
+  };
+
   return (
-    <div className="mx-auto max-w-5xl px-6 py-16">
-      <h1 className="text-3xl font-bold text-slate-900">Platform Features</h1>
-      <p className="mt-3 text-slate-600">
-        Designed independently around modular Rust native cores and strict OS privacy models.
-      </p>
-      <div className="mt-10 grid gap-6 md:grid-cols-2">
-        {[
-          [
-            'Real-Time H.264 Pipeline',
-            'Hardware acceleration via VideoToolbox, Media Foundation, and VA-API / NVENC with zero-B-frame latency tuning.',
-          ],
-          [
-            'Peer-to-Peer WebRTC',
-            'Direct ICE/STUN connectivity with ephemeral HMAC Coturn relay fallback when corporate firewalls block UDP.',
-          ],
-          [
-            'Least-Privilege Host Approval',
-            'Screen view, mouse/keyboard control, clipboard, and file transfer are gated independently per session.',
-          ],
-          [
-            'Multi-Monitor & High-DPI',
-            'Normalized logical coordinates across Retina macOS, Windows PerMonitorV2 DPI, and Linux fractional scaling.',
-          ],
-        ].map(([title, body]) => (
-          <div key={title} className="rounded-xl border border-slate-200 bg-white p-6">
-            <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-            <p className="mt-2 text-sm text-slate-600">{body}</p>
-          </div>
-        ))}
-      </div>
-    </div>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
+      <FeaturesHero />
+      <FeatureGrid />
+      <ArchitectureSection3D />
+      <FeaturesCTA />
+    </>
   );
 }

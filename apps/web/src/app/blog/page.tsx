@@ -1,24 +1,74 @@
 import type { Metadata } from 'next';
+import { BlogUpdatesClient } from '../../components/support/BlogUpdatesClient';
+import { SupportPageHero } from '../../components/support/SupportPageHero';
 
 export const metadata: Metadata = {
-  title: 'Blog & Engineering Updates',
-  description: 'Architecture notes and verification milestones from the RemoteX team.',
+  title: {
+    absolute: 'RemoteX Engineering Blog | Architecture & Release Updates',
+  },
+  description:
+    'Architecture notes, low-latency H.264 pipeline benchmarks, security milestones, and release updates from the RemoteX team.',
+  alternates: { canonical: '/blog' },
+  openGraph: {
+    title: 'RemoteX Engineering Blog | Architecture & Release Updates',
+    description: 'Architecture notes and verification milestones from the RemoteX team.',
+    url: 'https://remotex.io/blog',
+    siteName: 'RemoteX',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'RemoteX Engineering Blog | Architecture & Release Updates',
+    description: 'Architecture notes, performance work, and v0.1.0 release milestones.',
+  },
 };
 
 export default function BlogPage() {
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': 'https://remotex.io/blog#webpage',
+        url: 'https://remotex.io/blog',
+        name: 'RemoteX Engineering Blog | Architecture & Release Updates',
+        isPartOf: { '@id': 'https://remotex.io/#website' },
+        inLanguage: 'en',
+      },
+      {
+        '@type': 'Blog',
+        '@id': 'https://remotex.io/blog#blog',
+        name: 'RemoteX Engineering Notes',
+        url: 'https://remotex.io/blog',
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': 'https://remotex.io/blog#breadcrumb',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://remotex.io' },
+          { '@type': 'ListItem', position: 2, name: 'Blog', item: 'https://remotex.io/blog' },
+        ],
+      },
+    ],
+  };
+
   return (
-    <div className="mx-auto max-w-4xl px-6 py-16">
-      <h1 className="text-3xl font-bold text-slate-900">Engineering Notes</h1>
-      <article className="mt-6 rounded-xl border border-slate-200 bg-white p-6">
-        <p className="text-xs font-medium text-slate-500">December 2026 &bull; Architecture</p>
-        <h2 className="mt-1 text-lg font-semibold text-slate-900">
-          Validating VideoToolbox H.264 &amp; Ed25519 SDP Binding Before Feature Freeze
-        </h2>
-        <p className="mt-2 text-sm text-slate-600">
-          How empirical Phase 1 benchmarks across Apple M1 VideoToolbox, WKWebView WebGL2 shaders,
-          and Rust WebRTC stacks shaped our production transport and security choices.
-        </p>
-      </article>
-    </div>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
+      <SupportPageHero
+        eyebrow="Engineering Updates"
+        titlePrefix="Notes from building"
+        titleHighlight="RemoteX."
+        description="Transparent architecture notes, low-latency media pipeline decisions, security milestones, and release updates across Windows, macOS, and Linux."
+        iconSrc="/images/icon-3d-chip.webp"
+        iconAlt="3D performance microchip illustration"
+        primaryCta={{ label: 'View v0.1.0 Releases', href: '/download' }}
+        secondaryCta={{ label: 'Security Architecture', href: '/security' }}
+      />
+      <BlogUpdatesClient />
+    </>
   );
 }

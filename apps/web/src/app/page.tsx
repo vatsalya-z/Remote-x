@@ -1,193 +1,316 @@
-import Link from 'next/link';
+import { FAQSection } from '../components/FAQSection';
+import { HOMEPAGE_FAQS } from '../components/faqData';
+import { FeatureCard } from '../components/FeatureCard';
+import { FinalCTA } from '../components/FinalCTA';
+import { HeroSection } from '../components/HeroSection';
+import { HowItWorks } from '../components/HowItWorks';
+import { PlatformDownloadSection } from '../components/PlatformDownloadSection';
+import { PlatformTrustStrip } from '../components/PlatformTrustStrip';
+import { ProductPrinciplesSection } from '../components/ProductPrinciplesSection';
+import { Reveal3D } from '../components/Reveal3D';
+import { SecurityPanel } from '../components/SecurityPanel';
+import { UseCaseCard } from '../components/UseCaseCard';
 
-const PLATFORM_CARDS = [
+const CORE_FEATURES = [
   {
-    os: 'Windows 10 / 11',
-    capture: 'DXGI Desktop Duplication + WGC Fallback',
-    keystore: 'Windows DPAPI / Credential Manager',
-    installer: 'NSIS & MSI (x86_64)',
+    title: 'High Performance',
+    description:
+      'Built around native system capabilities and WebRTC transport for responsive remote access.',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-[18px] w-[18px]"
+        aria-hidden="true"
+      >
+        <path
+          d="M13 2.5L5.5 13H12l-1 8.5 7.5-10.5H12l1-8.5z"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
   },
   {
-    os: 'macOS 13+',
-    capture: 'ScreenCaptureKit + VideoToolbox H.264',
-    keystore: 'Apple Keychain (TCC Verified)',
-    installer: 'Developer ID Signed DMG',
+    title: 'Security by Design',
+    description:
+      'Device identity verification, encrypted communication, and explicit host approval help protect remote sessions.',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-[18px] w-[18px]"
+        aria-hidden="true"
+      >
+        <path
+          d="M12 2.8l7 2.8v5.2c0 4.4-3 8.1-7 9.6-4-1.5-7-5.2-7-9.6V5.6l7-2.8z"
+          strokeLinejoin="round"
+        />
+        <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
   },
   {
-    os: 'Linux (Wayland & X11)',
-    capture: 'XDG Portal + PipeWire / x11rb MIT-SHM',
-    keystore: 'Freedesktop Secret Service (oo7)',
-    installer: 'DEB, RPM & AppImage',
+    title: 'Cross-Platform Architecture',
+    description:
+      'Designed to support Windows, macOS, and Linux through platform-specific native integrations.',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-[18px] w-[18px]"
+        aria-hidden="true"
+      >
+        <rect x="2.5" y="4" width="13" height="9" rx="1.8" />
+        <rect x="13" y="10.5" width="8.5" height="6.5" rx="1.4" fill="#EFF6FF" />
+        <path d="M6 16.5h4.5M8.25 13v3.5" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    title: 'Built for IT Workflows',
+    description:
+      'A foundation for professional remote assistance, device management, and support operations.',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-[18px] w-[18px]"
+        aria-hidden="true"
+      >
+        <path
+          d="M8 9l-3 3 3 3M16 9l3 3-3 3M13.5 6.5l-3 11"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
   },
 ];
 
-const FAQS = [
+const USE_CASES = [
   {
-    q: 'Does RemoteX route screen video through central servers?',
-    a: 'No. Control-plane signaling coordinates session approval and ICE negotiation over TLS/WSS, while media prefers direct peer-to-peer WebRTC (DTLS-SRTP) with optional Coturn relay fallback only when strict NAT blocks P2P.',
+    id: 'use-case-personal',
+    title: 'Personal Remote Access',
+    description: 'Access your own devices remotely with OS-native prompts and explicit consent.',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-[18px] w-[18px]"
+        aria-hidden="true"
+      >
+        <rect x="3" y="4.5" width="18" height="12" rx="2" />
+        <path d="M8 20h8M12 16.5V20" strokeLinecap="round" />
+      </svg>
+    ),
   },
   {
-    q: 'Can anyone connect just by guessing a 9-digit Device ID?',
-    a: 'No. The 9-digit Device ID is strictly a lookup handle. Every session requires explicit host approval, Ed25519 key verification in the OS keystore, and signed SDP DTLS fingerprint attestation.',
+    id: 'use-case-it-support',
+    title: 'IT Support',
+    description: 'Troubleshoot issues while giving hosts clear control over viewing and input.',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-[18px] w-[18px]"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="3.5" />
+        <path
+          d="M5.6 5.6l3.8 3.8M14.6 14.6l3.8 3.8M18.4 5.6l-3.8 3.8M9.4 14.6l-3.8 3.8"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
   },
   {
-    q: 'Can a host revoke control mid-session?',
-    a: 'Yes. Hosts have an always-visible active session indicator and an immediate kill-switch that terminates the session and revokes temporary authorization at once.',
+    id: 'use-case-teams',
+    title: 'Remote Teams',
+    description: 'Collaborate across Windows, macOS, and Linux preview workstations.',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-[18px] w-[18px]"
+        aria-hidden="true"
+      >
+        <circle cx="9" cy="8.5" r="3" />
+        <path d="M3.5 18.5c0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5" strokeLinecap="round" />
+        <circle cx="16.8" cy="9.5" r="2.3" />
+        <path d="M16.8 14.2c2 0 3.7 1.5 3.7 3.6" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    id: 'use-case-business',
+    title: 'Business Operations',
+    description: 'Support business devices with metadata-only logging and instant revocation.',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-[18px] w-[18px]"
+        aria-hidden="true"
+      >
+        <rect x="3" y="7" width="18" height="13" rx="2" />
+        <path
+          d="M8.5 7V5a1.5 1.5 0 011.5-1.5h4A1.5 1.5 0 0115.5 5v2M3 12.5h18"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
   },
 ];
 
 export default function HomePage() {
-  const jsonLd = {
+  const structuredData = {
     '@context': 'https://schema.org',
-    '@type': 'SoftwareApplication',
-    name: 'RemoteX',
-    applicationCategory: 'UtilitiesApplication',
-    operatingSystem: 'Windows 10/11, macOS 13+, Linux (Wayland, X11)',
-    description:
-      'Independent cross-platform remote desktop and support software built on Rust, Tauri 2, and WebRTC DTLS-SRTP.',
+    '@graph': [
+      {
+        '@type': 'Organization',
+        '@id': 'https://remotex.io/#organization',
+        name: 'RemoteX',
+        url: 'https://remotex.io',
+        description:
+          'RemoteX is a cross-platform remote desktop application designed for secure remote access and support across Windows, macOS, and Linux.',
+        sameAs: ['https://github.com/vatsalya-z/Remote-x'],
+      },
+      {
+        '@type': 'WebSite',
+        '@id': 'https://remotex.io/#website',
+        url: 'https://remotex.io',
+        name: 'RemoteX',
+        publisher: { '@id': 'https://remotex.io/#organization' },
+        inLanguage: 'en',
+      },
+      {
+        '@type': 'SoftwareApplication',
+        '@id': 'https://remotex.io/#software',
+        name: 'RemoteX',
+        applicationCategory: 'UtilitiesApplication',
+        operatingSystem: 'Windows 10/11 (x64), macOS 13+ (Apple Silicon), Linux (x86_64 preview)',
+        softwareVersion: '0.1.0',
+        downloadUrl: 'https://github.com/vatsalya-z/Remote-x/releases/tag/v0.1.0',
+        description:
+          'RemoteX is a cross-platform remote desktop application built with Rust, Tauri 2, and WebRTC DTLS-SRTP for secure remote access and support across Windows, macOS, and Linux.',
+        publisher: { '@id': 'https://remotex.io/#organization' },
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': 'https://remotex.io/#faq',
+        mainEntity: HOMEPAGE_FAQS.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.answer,
+          },
+        })),
+      },
+    ],
   };
 
   return (
-    <div>
+    <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
 
-      {/* Hero */}
-      <section className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-6xl px-6 py-20">
-          <div className="max-w-3xl">
-            <span className="inline-block rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700">
-              Built with Rust, Tauri 2, and WebRTC DTLS-SRTP
-            </span>
-            <h1 className="mt-5 text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
-              Fast, permission-first remote desktop built for Windows, macOS, and Linux.
-            </h1>
-            <p className="mt-5 text-lg text-slate-600">
-              RemoteX pairs OS-native hardware capture pipelines with Ed25519 device identity,
-              explicit host approval, and P2P-first encrypted WebRTC transport.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-4">
-              <Link
-                href="/download"
-                className="rounded-lg bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800"
+      <HeroSection />
+      <PlatformTrustStrip />
+
+      {/* Core Features — interactive 3D tilt cards */}
+      <section id="features" aria-labelledby="features-heading" className="bg-white py-10 sm:py-12">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <Reveal3D>
+            <div className="mx-auto max-w-2xl text-center">
+              <h2
+                id="features-heading"
+                className="text-[28px] font-bold tracking-tight text-rx-navy sm:text-[34px]"
               >
-                Download Desktop Client
-              </Link>
-              <Link
-                href="/security"
-                className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                Inspect Security Model
-              </Link>
+                Everything you need for secure remote access.
+              </h2>
+              <p className="mt-2 text-[14.5px] leading-relaxed text-rx-body">
+                Designed for reliable remote connections, clear user permissions, and professional
+                support workflows.
+              </p>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Architecture Showcase */}
-      <section className="mx-auto max-w-6xl px-6 py-16">
-        <h2 className="text-2xl font-bold text-slate-900">Transparent System Architecture</h2>
-        <p className="mt-2 max-w-2xl text-slate-600">
-          Signaling stays separated from media streams. Private keys stay inside your OS secure
-          keystore and are never exported in plaintext.
-        </p>
-        <div className="mt-8 grid gap-6 md:grid-cols-3">
-          {PLATFORM_CARDS.map((card) => (
-            <div key={card.os} className="rounded-xl border border-slate-200 bg-white p-6">
-              <h3 className="text-lg font-semibold text-slate-900">{card.os}</h3>
-              <dl className="mt-4 space-y-2 text-sm text-slate-600">
-                <div>
-                  <dt className="font-medium text-slate-800">Capture &amp; Video</dt>
-                  <dd>{card.capture}</dd>
-                </div>
-                <div>
-                  <dt className="font-medium text-slate-800">Identity Keystore</dt>
-                  <dd>{card.keystore}</dd>
-                </div>
-                <div>
-                  <dt className="font-medium text-slate-800">Packaging</dt>
-                  <dd>{card.installer}</dd>
-                </div>
-              </dl>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Security Highlights & Use Cases */}
-      <section className="border-y border-slate-200 bg-white">
-        <div className="mx-auto grid max-w-6xl gap-10 px-6 py-16 md:grid-cols-2">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-900">Security by Default</h2>
-            <ul className="mt-4 space-y-3 text-sm text-slate-600">
-              <li>&bull; Ed25519 device proof-of-possession with replay-protected nonces</li>
-              <li>&bull; Signed SDP DTLS fingerprint attestation preventing signaling MITM</li>
-              <li>&bull; Least-privilege host approval modal (view-only by default)</li>
-              <li>&bull; Immediate host kill-switch and instant session revocation</li>
-            </ul>
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold text-slate-900">
-              Built for Real Engineering Workflows
-            </h2>
-            <ul className="mt-4 space-y-3 text-sm text-slate-600">
-              <li>&bull; Live IT support with explicit user-consented permissions</li>
-              <li>&bull; Cross-OS engineering collaboration between macOS, Windows, and Linux</li>
-              <li>&bull; Metadata-only audit trails with zero keystroke or pixel retention</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      {/* Pricing Preview */}
-      <section className="mx-auto max-w-6xl px-6 py-16">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-900">Simple Commercial Plans</h2>
-            <p className="mt-1 text-slate-600">
-              Configurable INR (Razorpay) and USD (Stripe) billing managed server-side.
-            </p>
-          </div>
-          <Link href="/pricing" className="text-sm font-semibold text-slate-900 underline">
-            Compare All Plans &rarr;
-          </Link>
-        </div>
-        <div className="mt-8 grid gap-6 md:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <h3 className="font-semibold text-slate-900">Starter Free</h3>
-            <p className="mt-2 text-sm text-slate-600">Personal support across up to 2 devices.</p>
-          </div>
-          <div className="rounded-xl border border-slate-900 bg-white p-6">
-            <h3 className="font-semibold text-slate-900">Pro Workstation</h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Multi-monitor switching, encrypted file transfer, and priority TURN relay.
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <h3 className="font-semibold text-slate-900">Business Support</h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Up to 50 devices, organization member governance, and extended audit retention.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* FAQ + CTA */}
-      <section className="border-t border-slate-200 bg-white">
-        <div className="mx-auto max-w-6xl px-6 py-16">
-          <h2 className="text-2xl font-bold text-slate-900">Frequently Asked Questions</h2>
-          <div className="mt-6 grid gap-6 md:grid-cols-3">
-            {FAQS.map((item) => (
-              <div key={item.q} className="rounded-lg border border-slate-200 bg-slate-50 p-5">
-                <h3 className="text-sm font-semibold text-slate-900">{item.q}</h3>
-                <p className="mt-2 text-sm text-slate-600">{item.a}</p>
-              </div>
+          </Reveal3D>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {CORE_FEATURES.map((feature, idx) => (
+              <Reveal3D key={feature.title} delayMs={idx * 75} className="h-full">
+                <FeatureCard
+                  title={feature.title}
+                  description={feature.description}
+                  icon={feature.icon}
+                />
+              </Reveal3D>
             ))}
           </div>
         </div>
       </section>
-    </div>
+
+      <PlatformDownloadSection />
+      <HowItWorks />
+      <SecurityPanel />
+
+      {/* Use Cases — interactive 3D tilt cards */}
+      <section
+        id="use-cases"
+        aria-labelledby="use-cases-heading"
+        className="bg-rx-section/60 py-12 sm:py-14"
+      >
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <Reveal3D>
+            <div className="mx-auto max-w-2xl text-center">
+              <h2
+                id="use-cases-heading"
+                className="text-[26px] font-bold tracking-tight text-rx-navy sm:text-[30px]"
+              >
+                One remote desktop. Multiple ways to work.
+              </h2>
+              <p className="mt-1.5 text-[13.5px] text-rx-body">
+                Flexible remote access for individuals, technical support, and distributed teams.
+              </p>
+            </div>
+          </Reveal3D>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {USE_CASES.map((item, idx) => (
+              <Reveal3D key={item.id} delayMs={idx * 75} className="h-full">
+                <UseCaseCard
+                  id={item.id}
+                  title={item.title}
+                  description={item.description}
+                  icon={item.icon}
+                />
+              </Reveal3D>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <ProductPrinciplesSection />
+      <FAQSection />
+      <FinalCTA />
+    </>
   );
 }

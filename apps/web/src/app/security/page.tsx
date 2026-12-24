@@ -1,44 +1,95 @@
 import type { Metadata } from 'next';
+import { DefenseLayersInteractive } from '../../components/security/DefenseLayersInteractive';
+import { PrivacyBoundariesSection } from '../../components/security/PrivacyBoundariesSection';
+import { SecurityCTA } from '../../components/security/SecurityCTA';
+import { SECURITY_FAQS } from '../../components/security/securityData';
+import { SecurityFAQ } from '../../components/security/SecurityFAQ';
+import { SecurityHero } from '../../components/security/SecurityHero';
+import { VerificationStripSection } from '../../components/security/VerificationStripSection';
 
 export const metadata: Metadata = {
-  title: 'Security',
+  title: {
+    absolute: 'RemoteX Security Architecture | Ed25519 & DTLS-SRTP',
+  },
   description:
-    'RemoteX cryptographic device identity, WebRTC DTLS-SRTP, and OS privacy compliance.',
+    'Explore RemoteX security architecture: Ed25519 device identity, signed WebRTC DTLS-SRTP handshakes, explicit host approval, hardened TURN relays, and zero screen storage.',
+  alternates: {
+    canonical: '/security',
+  },
+  openGraph: {
+    title: 'RemoteX Security Architecture | Ed25519 & DTLS-SRTP',
+    description:
+      'Hardware-backed Ed25519 device identity, signed DTLS-SRTP media, explicit host consent, hardened TURN relays, and PostgreSQL RLS isolation.',
+    url: 'https://remotex.io/security',
+    siteName: 'RemoteX',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'RemoteX Security Architecture | Ed25519 & DTLS-SRTP',
+    description: 'Five independent defense layers protecting every RemoteX remote desktop session.',
+  },
 };
 
 export default function SecurityPage() {
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': 'https://remotex.io/security#webpage',
+        url: 'https://remotex.io/security',
+        name: 'RemoteX Security Architecture | Ed25519 & DTLS-SRTP',
+        description:
+          'Explore RemoteX security architecture: Ed25519 device identity, signed WebRTC DTLS-SRTP handshakes, explicit host approval, hardened TURN relays, and zero screen storage.',
+        isPartOf: { '@id': 'https://remotex.io/#website' },
+        inLanguage: 'en',
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': 'https://remotex.io/security#breadcrumb',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'Home',
+            item: 'https://remotex.io',
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Security',
+            item: 'https://remotex.io/security',
+          },
+        ],
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': 'https://remotex.io/security#faq',
+        mainEntity: SECURITY_FAQS.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.answer,
+          },
+        })),
+      },
+    ],
+  };
+
   return (
-    <div className="mx-auto max-w-4xl px-6 py-16">
-      <h1 className="text-3xl font-bold text-slate-900">Security Architecture</h1>
-      <p className="mt-3 text-slate-600">
-        RemoteX never bypasses OS privacy prompts (macOS TCC, Windows UIPI, or Linux XDG Portals)
-        and never stores screen pixels, keystrokes, or clipboard contents on backend servers.
-      </p>
-      <div className="mt-8 space-y-4">
-        {[
-          [
-            'Ed25519 Device Proof-of-Possession',
-            'All registration, signaling WebSocket connections, and key rotations verify Ed25519 signatures against single-use replay nonces.',
-          ],
-          [
-            'End-to-End DTLS Fingerprints',
-            'SDP offers and answers include an Ed25519 signature binding the session DTLS certificate fingerprint to the verified peer key.',
-          ],
-          [
-            'Hardened Coturn SSRF Controls',
-            'Production TURN relays block loopback, RFC1918 private networks, and cloud metadata IPs (169.254.0.0/16) with 600s HMAC credentials.',
-          ],
-          [
-            'Tenant Isolation & Append-Only Audit Logs',
-            'PostgreSQL Row-Level Security isolates user/org records, and immutable triggers prevent modification or deletion of audit_logs.',
-          ],
-        ].map(([h, p]) => (
-          <section key={h} className="rounded-xl border border-slate-200 bg-white p-6">
-            <h2 className="text-base font-semibold text-slate-900">{h}</h2>
-            <p className="mt-1 text-sm text-slate-600">{p}</p>
-          </section>
-        ))}
-      </div>
-    </div>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
+      <SecurityHero />
+      <DefenseLayersInteractive />
+      <PrivacyBoundariesSection />
+      <VerificationStripSection />
+      <SecurityFAQ />
+      <SecurityCTA />
+    </>
   );
 }

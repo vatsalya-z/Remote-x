@@ -1,119 +1,112 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { PlanComparisonTable } from '../../components/pricing/PlanComparisonTable';
+import { PricingCTA } from '../../components/pricing/PricingCTA';
+import { FALLBACK_PLANS, PRICING_FAQS, type PlanDto } from '../../components/pricing/pricingData';
+import { PricingFAQ } from '../../components/pricing/PricingFAQ';
+import { PricingPlansInteractive } from '../../components/pricing/PricingPlansInteractive';
+import { PricingSecurityStrip } from '../../components/pricing/PricingSecurityStrip';
 
 export const metadata: Metadata = {
-  title: 'Pricing',
+  title: {
+    absolute: 'RemoteX Pricing | Free, Pro & Business Plans',
+  },
   description:
-    'RemoteX Free, Pro, and Business plans fetched from the authoritative billing catalogue.',
+    'Compare RemoteX Starter Free, Pro Workstation, and Business Support plans with transparent USD (Stripe) and INR (Razorpay) billing and full core security on every tier.',
+  alternates: {
+    canonical: '/pricing',
+  },
+  openGraph: {
+    title: 'RemoteX Pricing | Free, Pro & Business Plans',
+    description:
+      'Start free on up to 2 devices with Ed25519 identity and signed DTLS-SRTP media. Transparent USD & INR pricing from the live RemoteX billing catalogue.',
+    url: 'https://remotex.io/pricing',
+    siteName: 'RemoteX',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'RemoteX Pricing | Free, Pro & Business Plans',
+    description:
+      'Compare RemoteX Free, Pro, and Business plans with full core security included on every tier.',
+  },
 };
 
-interface PlanDto {
-  code: string;
-  name: string;
-  description: string;
-  monthlyPrices: { INR: number; USD: number };
-  entitlements: {
-    maxDevices: number;
-    allowMultiMonitor: boolean;
-    allowFileTransfer: boolean;
-    priorityRelay: boolean;
-  };
-}
-
-async function loadPlans(): Promise<PlanDto[]> {
+async function loadPlans(): Promise<{ plans: PlanDto[]; isLiveCatalog: boolean }> {
   const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000/api/v1';
   try {
     const res = await fetch(`${apiBase}/billing/plans`, { next: { revalidate: 60 } });
     if (res.ok) {
       const json = (await res.json()) as { items?: PlanDto[] };
       if (Array.isArray(json.items) && json.items.length > 0) {
-        return json.items;
+        return { plans: json.items, isLiveCatalog: true };
       }
     }
   } catch {
-    // Fallback strictly displays "Configured via API" when API server is offline during static build
+    // Offline build fallback keeps -1 sentinel so checkout loads authoritative prices live.
   }
-  return [
-    {
-      code: 'free',
-      name: 'Starter Free',
-      description: 'Personal remote support across up to 2 registered devices.',
-      monthlyPrices: { INR: 0, USD: 0 },
-      entitlements: {
-        maxDevices: 2,
-        allowMultiMonitor: false,
-        allowFileTransfer: false,
-        priorityRelay: false,
-      },
-    },
-    {
-      code: 'pro',
-      name: 'Pro Workstation',
-      description: 'Multi-monitor, encrypted file transfer, and priority Coturn relay.',
-      monthlyPrices: { INR: -1, USD: -1 },
-      entitlements: {
-        maxDevices: 10,
-        allowMultiMonitor: true,
-        allowFileTransfer: true,
-        priorityRelay: true,
-      },
-    },
-    {
-      code: 'business',
-      name: 'Business Support',
-      description: 'Organization governance, expanded device quota, and extended audit history.',
-      monthlyPrices: { INR: -1, USD: -1 },
-      entitlements: {
-        maxDevices: 50,
-        allowMultiMonitor: true,
-        allowFileTransfer: true,
-        priorityRelay: true,
-      },
-    },
-  ];
+  return { plans: FALLBACK_PLANS, isLiveCatalog: false };
 }
 
 export default async function PricingPage() {
-  const plans = await loadPlans();
+  const { plans, isLiveCatalog } = await loadPlans();
+
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': 'https://remotex.io/pricing#webpage',
+        url: 'https://remotex.io/pricing',
+        name: 'RemoteX Pricing | Free, Pro & Business Plans',
+        description:
+          'Compare RemoteX Starter Free, Pro Workstation, and Business Support plans with transparent USD (Stripe) and INR (Razorpay) billing and full core security on every tier.',
+        isPartOf: { '@id': 'https://remotex.io/#website' },
+        inLanguage: 'en',
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': 'https://remotex.io/pricing#breadcrumb',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'Home',
+            item: 'https://remotex.io',
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Pricing',
+            item: 'https://remotex.io/pricing',
+          },
+        ],
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': 'https://remotex.io/pricing#faq',
+        mainEntity: PRICING_FAQS.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.answer,
+          },
+        })),
+      },
+    ],
+  };
 
   return (
-    <div className="mx-auto max-w-6xl px-6 py-16">
-      <h1 className="text-3xl font-bold text-slate-900">Pricing &amp; Plans</h1>
-      <p className="mt-2 text-slate-600">
-        Authoritative billing tiers managed by the RemoteX API supporting Razorpay (INR) and Stripe
-        (USD).
-      </p>
-      <div className="mt-10 grid gap-6 md:grid-cols-3">
-        {plans.map((p) => (
-          <div
-            key={p.code}
-            className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col justify-between"
-          >
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900">{p.name}</h2>
-              <p className="mt-1 text-sm text-slate-600">{p.description}</p>
-              <p className="mt-4 text-2xl font-bold text-slate-900">
-                {p.monthlyPrices.USD === 0
-                  ? '$0 / ₹0'
-                  : p.monthlyPrices.USD > 0
-                    ? `$${(p.monthlyPrices.USD / 100).toFixed(0)} / ₹${(p.monthlyPrices.INR / 100).toFixed(0)} mo`
-                    : 'Live price loaded at checkout'}
-              </p>
-              <ul className="mt-4 space-y-1 text-sm text-slate-600">
-                <li>Up to {p.entitlements.maxDevices} devices</li>
-                <li>Multi-monitor: {p.entitlements.allowMultiMonitor ? 'Included' : 'No'}</li>
-                <li>File transfer: {p.entitlements.allowFileTransfer ? 'Included' : 'No'}</li>
-              </ul>
-            </div>
-            <Link
-              href="/download"
-              className="mt-6 inline-block rounded-lg bg-slate-900 px-4 py-2 text-center text-sm font-semibold text-white"
-            >
-              Get Started
-            </Link>
-          </div>
-        ))}
-      </div>
-    </div>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
+      <PricingPlansInteractive plans={plans} isLiveCatalog={isLiveCatalog} />
+      <PlanComparisonTable plans={plans} />
+      <PricingSecurityStrip />
+      <PricingFAQ />
+      <PricingCTA />
+    </>
   );
 }
