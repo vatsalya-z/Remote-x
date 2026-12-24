@@ -297,6 +297,14 @@ pub mod commands {
     }
 
     #[tauri::command]
+    pub fn reprovision_device_identity() -> Result<PreviewDeviceIdentityResponse, String> {
+        let mgr = DeviceIdentityManager::new(BoxedKeyStore(active_key_store()));
+        mgr.reprovision_after_revocation()
+            .map(map_identity_summary)
+            .map_err(|e| e.to_string())
+    }
+
+    #[tauri::command]
     pub fn list_native_displays() -> Result<Vec<NativeDisplayResponse>, String> {
         let capturer = active_screen_capturer();
         capturer
@@ -683,6 +691,7 @@ pub fn run() {
             commands::get_preview_device_id,
             commands::rotate_device_key,
             commands::revoke_device_identity,
+            commands::reprovision_device_identity,
             commands::get_connection_status,
             commands::request_remote_connection,
             commands::collect_health_snapshot,
@@ -786,5 +795,13 @@ mod tests {
         let mapped_rev = map_identity_summary(rev);
         assert_eq!(mapped_rev.status, "revoked");
         assert!(!mapped_rev.is_persistent);
+
+        let reprov = mgr.reprovision_after_revocation().expect("reprovision");
+        let mapped_reprov = map_identity_summary(reprov);
+        assert_eq!(mapped_reprov.status, "active");
+        assert_eq!(mapped_reprov.is_persistent, active.is_persistent);
+        assert_eq!(mapped_reprov.key_version, 1);
+        assert_eq!(mapped_reprov.fingerprint_sha256.len(), 64);
+        assert_ne!(mapped_reprov.fingerprint_sha256, active.fingerprint_sha256);
     }
 }

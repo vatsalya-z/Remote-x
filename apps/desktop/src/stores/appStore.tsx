@@ -4,6 +4,7 @@ import {
   fetchConnectionStatus,
   fetchPreviewDeviceIdentity,
   fetchSystemInfo,
+  reprovisionDeviceIdentity,
   revokeDeviceIdentity,
   rotateDeviceKey,
 } from '../services/tauriBridge';
@@ -29,6 +30,7 @@ interface AppContextValue {
   reload: () => Promise<void>;
   rotateIdentityKey: () => Promise<void>;
   revokeIdentity: () => Promise<void>;
+  reprovisionIdentity: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -88,6 +90,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const reprovisionIdentity = useCallback(async () => {
+    setIdentityBusy(true);
+    setError(null);
+    try {
+      const updated = await reprovisionDeviceIdentity();
+      setDeviceIdentity(updated);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Failed to re-provision device identity.'));
+    } finally {
+      setIdentityBusy(false);
+    }
+  }, []);
+
   const openConnectWithId = useCallback((deviceId: string) => {
     setConnectTargetId(deviceId);
     setRoute('connect');
@@ -114,6 +129,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         reload,
         rotateIdentityKey,
         revokeIdentity,
+        reprovisionIdentity,
       }}
     >
       {children}

@@ -41,6 +41,7 @@ export function DashboardScreen({
   onReload,
   onRotateKey,
   onRevokeIdentity,
+  onReprovisionIdentity,
   onConnectDevice,
 }: {
   systemInfo: SystemInfoDto;
@@ -51,14 +52,21 @@ export function DashboardScreen({
   onReload: () => void;
   onRotateKey?: () => void;
   onRevokeIdentity?: () => void;
+  onReprovisionIdentity?: () => void;
   onConnectDevice?: (deviceId: string) => void;
 }) {
+  const defaultDeviceName =
+    systemInfo.os === 'windows'
+      ? 'RemoteX Windows'
+      : systemInfo.os === 'linux'
+        ? 'RemoteX Linux'
+        : 'RemoteX Mac';
   const [hw, setHw] = useState<HardwareProfileDto | null>(null);
   const [displays, setDisplays] = useState<NativeDisplayDto[]>([]);
   const [selectedDisplayId, setSelectedDisplayId] = useState<number>(0);
   const [apiUrl, setApiUrl] = useState(() => getApiBaseUrl());
   const [wsUrl, setWsUrl] = useState(() => deriveWsSignalingUrl(getApiBaseUrl()));
-  const [deviceName, setDeviceName] = useState('RemoteX Mac');
+  const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const [icePolicy, setIcePolicy] = useState<'all' | 'relay'>('all');
   const [snapshot, setSnapshot] = useState<SessionRuntimeSnapshotDto | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
@@ -73,7 +81,7 @@ export function DashboardScreen({
       setHw(profile);
       if (profile) {
         setDeviceName((cur) =>
-          cur === 'RemoteX Mac' ? `${profile.chip} (${profile.model})` : cur,
+          cur === defaultDeviceName ? `${profile.chip} (${profile.model})` : cur,
         );
       }
     });
@@ -84,7 +92,7 @@ export function DashboardScreen({
         if (primary) setSelectedDisplayId(primary.id);
       })
       .catch(() => {});
-  }, [nativeActive]);
+  }, [nativeActive, defaultDeviceName]);
 
   useEffect(() => {
     if (!nativeActive) return;
@@ -338,6 +346,7 @@ export function DashboardScreen({
           onRegeneratePreview={onReload}
           onRotateKey={onRotateKey}
           onRevokeIdentity={onRevokeIdentity}
+          onReprovisionIdentity={onReprovisionIdentity}
         />
         <ConnectionStatusCard
           status={connectionStatus}
@@ -349,7 +358,9 @@ export function DashboardScreen({
       {nativeActive ? (
         <section className="card" style={{ marginTop: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h2 className="card-title">Host Control Plane &amp; macOS Permissions</h2>
+            <h2 className="card-title">
+              Host Control Plane &amp; {systemInfo.os === 'macos' ? 'macOS' : 'OS'} Permissions
+            </h2>
             <span
               className={`badge ${snapshot?.signalingState === 'online' ? 'badge-ok' : 'badge-warn'}`}
             >
@@ -429,20 +440,24 @@ export function DashboardScreen({
             >
               Register &amp; Go Online
             </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void requestScreenRecordingPermission().then(() => onReload())}
-            >
-              Request Screen Permission
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void requestAccessibilityPermission().then(() => onReload())}
-            >
-              Request Accessibility Permission
-            </button>
+            {systemInfo.os === 'macos' ? (
+              <>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void requestScreenRecordingPermission().then(() => onReload())}
+                >
+                  Request Screen Permission
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void requestAccessibilityPermission().then(() => onReload())}
+                >
+                  Request Accessibility Permission
+                </button>
+              </>
+            ) : null}
           </div>
           {snapshot && snapshot.registeredDevices.length > 0 ? (
             <div style={{ marginTop: 12, fontSize: 12 }}>

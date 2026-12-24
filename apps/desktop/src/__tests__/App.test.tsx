@@ -74,6 +74,7 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
   it('DeviceIdCard displays honest OS keystore, locked, unavailable, and revoked states', () => {
     const onRotate = vi.fn();
     const onRevoke = vi.fn();
+    const onReprovision = vi.fn();
 
     const { rerender } = render(
       <DeviceIdCard
@@ -89,12 +90,16 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
         }}
         onRotateKey={onRotate}
         onRevokeIdentity={onRevoke}
+        onReprovisionIdentity={onReprovision}
       />,
     );
     expect(screen.getByTestId('device-identity-status')).toHaveTextContent('Active (OS Keystore)');
     expect(screen.getByText(/Ed25519 Key v2/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Rotate Key/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Revoke Device/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Re-provision New Identity/i }),
+    ).not.toBeInTheDocument();
 
     rerender(
       <DeviceIdCard
@@ -107,10 +112,14 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
         }}
         onRotateKey={onRotate}
         onRevokeIdentity={onRevoke}
+        onReprovisionIdentity={onReprovision}
       />,
     );
     expect(screen.getByTestId('device-identity-status')).toHaveTextContent('Keyring Locked');
     expect(screen.queryByRole('button', { name: /Rotate Key/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Re-provision New Identity/i }),
+    ).not.toBeInTheDocument();
 
     rerender(
       <DeviceIdCard
@@ -122,10 +131,15 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
           notice: 'Revoked locally',
         }}
         onRotateKey={onRotate}
+        onReprovisionIdentity={onReprovision}
       />,
     );
     expect(screen.getByTestId('device-identity-status')).toHaveTextContent('Revoked');
     expect(screen.queryByRole('button', { name: /Rotate Key/i })).not.toBeInTheDocument();
+    const reprovisionBtn = screen.getByRole('button', { name: /Re-provision New Identity/i });
+    expect(reprovisionBtn).toBeInTheDocument();
+    fireEvent.click(reprovisionBtn);
+    expect(onReprovision).toHaveBeenCalledTimes(1);
   });
 
   it('HostApprovalModal enforces least privilege defaults and emits explicit host decision', () => {

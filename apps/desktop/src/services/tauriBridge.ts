@@ -124,6 +124,13 @@ export async function revokeDeviceIdentity(): Promise<PreviewDeviceIdentityDto> 
   return invoke<PreviewDeviceIdentityDto>('revoke_device_identity');
 }
 
+export async function reprovisionDeviceIdentity(): Promise<PreviewDeviceIdentityDto> {
+  if (!isTauriRuntime()) {
+    throw new Error('Device re-provisioning requires the native Tauri desktop runtime.');
+  }
+  return invoke<PreviewDeviceIdentityDto>('reprovision_device_identity');
+}
+
 export async function fetchConnectionStatus(): Promise<ConnectionStatusDto> {
   if (!isTauriRuntime()) {
     return {

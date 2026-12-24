@@ -27,17 +27,20 @@ export function DeviceIdCard({
   onRegeneratePreview,
   onRotateKey,
   onRevokeIdentity,
+  onReprovisionIdentity,
   busy = false,
 }: {
   identity: PreviewDeviceIdentityDto;
   onRegeneratePreview?: () => void;
   onRotateKey?: () => void;
   onRevokeIdentity?: () => void;
+  onReprovisionIdentity?: () => void;
   busy?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const badge = statusBadge(identity);
   const canManageKeys = identity.status === 'active' && identity.isPersistent;
+  const isRevoked = identity.status === 'revoked';
 
   const handleCopyId = () => {
     const cleanId = identity.formattedDeviceId.replace(/\s+/g, '');
@@ -90,6 +93,16 @@ export function DeviceIdCard({
         {canManageKeys && onRevokeIdentity ? (
           <button type="button" className="btn" onClick={onRevokeIdentity} disabled={busy}>
             Revoke Device
+          </button>
+        ) : null}
+        {isRevoked && onReprovisionIdentity ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onReprovisionIdentity}
+            disabled={busy}
+          >
+            Re-provision New Identity
           </button>
         ) : null}
       </div>

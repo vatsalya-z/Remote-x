@@ -53,6 +53,7 @@ function DesktopShell() {
     reload,
     rotateIdentityKey,
     revokeIdentity,
+    reprovisionIdentity,
   } = useAppState();
 
   const nativeActive = isTauriRuntime();
@@ -301,6 +302,7 @@ function DesktopShell() {
                   onReload={() => void reload()}
                   onRotateKey={() => void rotateIdentityKey()}
                   onRevokeIdentity={() => void revokeIdentity()}
+                  onReprovisionIdentity={() => void reprovisionIdentity()}
                   onConnectDevice={openConnectWithId}
                 />
               ) : null}
