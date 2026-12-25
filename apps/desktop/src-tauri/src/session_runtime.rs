@@ -1563,7 +1563,11 @@ impl NativeRuntimeState {
                             let send_ms = send_t0.elapsed().as_millis();
                             if send_ms >= 25 {
                                 slow_send_streak = slow_send_streak.saturating_add(1);
-                                bp_flag.store(true, Ordering::Relaxed);
+                                // Only signal backpressure on sustained slowness, not one
+                                // jittery TURN/relay write.
+                                if slow_send_streak >= 2 {
+                                    bp_flag.store(true, Ordering::Relaxed);
+                                }
                             } else {
                                 slow_send_streak = slow_send_streak.saturating_sub(1);
                                 bp_flag.store(false, Ordering::Relaxed);
@@ -1588,7 +1592,17 @@ impl NativeRuntimeState {
                             }
                             break;
                         }
-                        Err(_) => continue,
+                        Err(_) => {
+                            // Channel drained for 50ms: transport is no longer backed up.
+                            // Without this, one slow send left `bp_flag` stuck at true,
+                            // the capture thread then dropped every frame, no packet ever
+                            // reached this loop to clear it, and the viewer froze on the
+                            // last frame while remote input kept working.
+                            if bp_flag.swap(false, Ordering::Relaxed) {
+                                kf_flag.store(true, Ordering::Relaxed);
+                            }
+                            continue;
+                        }
                     }
                 }
             }
