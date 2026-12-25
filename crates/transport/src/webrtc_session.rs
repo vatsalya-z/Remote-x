@@ -269,7 +269,7 @@ impl WebRtcTransportSession {
         let dcs_open_notify = Arc::new(tokio::sync::Notify::new());
 
         let (ice_tx, ice_rx) = mpsc::channel(128);
-        let (video_au_tx, video_au_rx) = mpsc::channel(4);
+        let (video_au_tx, video_au_rx) = mpsc::channel(16);
         let (channel_msg_tx, channel_msg_rx) = mpsc::channel(512);
 
         let video_packets_sent = Arc::new(AtomicU64::new(0));

@@ -1343,6 +1343,9 @@ impl NativeRuntimeState {
                         let mut applied_max_width: u32 = 1920;
                         let mut channel_drops: u64 = 0;
                         let mut consecutive_encode_errors: u32 = 0;
+                        let mut last_frame: Option<remotex_capture::CapturedFrame> = None;
+                        let mut kf_pending = false;
+                        let mut last_idle_idr = Instant::now() - Duration::from_secs(1);
 
                         while !stop_thread.load(Ordering::Relaxed) {
                             let desired_display = host_disp_thread.load(Ordering::Relaxed);
@@ -1380,11 +1383,13 @@ impl NativeRuntimeState {
                                 applied_max_width = next_max_w;
                             }
                             if kf_thread.swap(false, Ordering::Relaxed) {
+                                kf_pending = true;
                                 let _ = encoder.request_keyframe();
                             }
 
                             match capturer.next_frame(Duration::from_millis(25)) {
                                 Ok(Some(frame)) => {
+                                    last_frame = Some(frame.clone());
                                     let queued_bytes = if bp_thread.load(Ordering::Relaxed) {
                                         256 * 1024
                                     } else {
@@ -1400,6 +1405,7 @@ impl NativeRuntimeState {
                                         continue;
                                     }
                                     if pacer.take_keyframe_needed() {
+                                        kf_pending = true;
                                         let _ = encoder.request_keyframe();
                                     }
                                     let fw = frame.width;
@@ -1407,6 +1413,9 @@ impl NativeRuntimeState {
                                     match encoder.encode(&frame) {
                                         Ok(Some(pkt)) => {
                                             consecutive_encode_errors = 0;
+                                            if pkt.is_keyframe {
+                                                kf_pending = false;
+                                            }
                                             match pkt_tx.try_send((pkt, fw, fh)) {
                                                 Ok(()) => {}
                                                 Err(
@@ -1444,7 +1453,48 @@ impl NativeRuntimeState {
                                         }
                                     }
                                 }
-                                Ok(None) => continue,
+                                Ok(None) => {
+                                    if kf_pending
+                                        && !bp_thread.load(Ordering::Relaxed)
+                                        && last_idle_idr.elapsed() >= Duration::from_millis(500)
+                                    {
+                                        if let Some(mut cached) = last_frame.clone() {
+                                            cached.timestamp_us = std::time::SystemTime::now()
+                                                .duration_since(std::time::UNIX_EPOCH)
+                                                .unwrap_or_default()
+                                                .as_micros()
+                                                as u64;
+                                            let _ = encoder.request_keyframe();
+                                            last_idle_idr = Instant::now();
+                                            let cw = cached.width;
+                                            let ch = cached.height;
+                                            if let Ok(Some(pkt)) = encoder.encode(&cached) {
+                                                if pkt.is_keyframe {
+                                                    kf_pending = false;
+                                                }
+                                                match pkt_tx.try_send((pkt, cw, ch)) {
+                                                    Ok(()) => {}
+                                                    Err(
+                                                        tokio::sync::mpsc::error::TrySendError::Full(
+                                                            _,
+                                                        ),
+                                                    ) => {
+                                                        channel_drops =
+                                                            channel_drops.saturating_add(1);
+                                                        bp_thread.store(true, Ordering::Relaxed);
+                                                        kf_thread.store(true, Ordering::Relaxed);
+                                                    }
+                                                    Err(
+                                                        tokio::sync::mpsc::error::TrySendError::Closed(
+                                                            _,
+                                                        ),
+                                                    ) => break,
+                                                }
+                                            }
+                                        }
+                                    }
+                                    continue;
+                                }
                                 Err(err) => {
                                     if let Ok(mut g) = err_thread.lock() {
                                         *g = Some(err.to_string());
@@ -1598,6 +1648,7 @@ impl NativeRuntimeState {
                             // the capture thread then dropped every frame, no packet ever
                             // reached this loop to clear it, and the viewer froze on the
                             // last frame while remote input kept working.
+                            slow_send_streak = 0;
                             if bp_flag.swap(false, Ordering::Relaxed) {
                                 kf_flag.store(true, Ordering::Relaxed);
                             }
@@ -1800,6 +1851,8 @@ impl NativeRuntimeState {
             #[cfg(target_os = "macos")]
             let mut last_nv12_ipc_send = Instant::now() - Duration::from_millis(50);
             let mut waiting_for_idr = true;
+            let mut waiting_idr_since: Option<Instant> = Some(Instant::now());
+            let vid_epoch = Instant::now();
             while !stop_vid.load(Ordering::Relaxed) {
                 if last_ping.elapsed() >= Duration::from_secs(1) {
                     last_ping = Instant::now();
@@ -1817,7 +1870,8 @@ impl NativeRuntimeState {
                 let loss_delta = pc_vid.take_video_loss_delta();
                 if loss_delta > 0 {
                     waiting_for_idr = true;
-                    if last_pli_sent.elapsed() >= Duration::from_millis(250) {
+                    waiting_idr_since.get_or_insert_with(Instant::now);
+                    if last_pli_sent.elapsed() >= Duration::from_millis(600) {
                         let _ = pc_vid.send_keyframe_request().await;
                         let _ = pc_vid
                             .send_channel_message(
@@ -1850,9 +1904,19 @@ impl NativeRuntimeState {
                 }
                 if newest_idr_idx.is_some() {
                     waiting_for_idr = false;
+                    waiting_idr_since = None;
                 } else if waiting_for_idr {
-                    if last_pli_sent.elapsed() >= Duration::from_millis(350) {
+                    if last_pli_sent.elapsed() >= Duration::from_millis(800) {
                         let _ = pc_vid.send_keyframe_request().await;
+                        if waiting_idr_since.is_some_and(|t| t.elapsed() >= Duration::from_secs(2))
+                        {
+                            let _ = pc_vid
+                                .send_channel_message(
+                                    ChannelKind::Telemetry,
+                                    Bytes::from_static(b"LOSS:4"),
+                                )
+                                .await;
+                        }
                         last_pli_sent = Instant::now();
                     }
                     continue;
@@ -1897,10 +1961,7 @@ impl NativeRuntimeState {
                         buf.push(u8::from(is_idr));
                         buf.extend_from_slice(&0u16.to_be_bytes());
                         buf.extend_from_slice(&0u16.to_be_bytes());
-                        let ts_us = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_micros() as u64;
+                        let ts_us = vid_epoch.elapsed().as_micros() as u64;
                         buf.extend_from_slice(&ts_us.to_be_bytes());
                         buf.extend_from_slice(&(extradata.len() as u16).to_be_bytes());
                         buf.extend_from_slice(&extradata);

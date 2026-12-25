@@ -178,6 +178,7 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
     const lastWebCodecsErrAtRef = useRef<number>(0);
     const webCodecsErrCountRef = useRef<number>(0);
     const webCodecsDecodedOnceRef = useRef<boolean>(false);
+    const consecutiveWebCodecsErrsRef = useRef<number>(0);
     const lastQueueResetAtRef = useRef<number>(0);
     const lastInitKeyframeReqAtRef = useRef<number>(0);
     const pendingFrameRef = useRef<VideoFrame | null>(null);
@@ -389,14 +390,21 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
 
     const handleTransientOrFallback = (reason: string) => {
       const now = performance.now();
-      // Once WebCodecs has successfully decoded a frame, NEVER permanently downgrade to
-      // uncompressed WebGL2 NV12 (~93 MB/s IPC). Recover cleanly with a fresh IDR instead.
-      if (webCodecsDecodedOnceRef.current) {
+      consecutiveWebCodecsErrsRef.current += 1;
+      // Keep transient glitches in WebCodecs, but after 5 consecutive failures with zero
+      // decoded frames allow fallback to WebGL2 NV12 instead of freezing permanently.
+      if (webCodecsDecodedOnceRef.current && consecutiveWebCodecsErrsRef.current < 5) {
         closeDecoderOnly();
         if (onRequestKeyframe && now - lastWebCodecsErrAtRef.current > 250) {
           lastWebCodecsErrAtRef.current = now;
           onRequestKeyframe();
         }
+        return;
+      }
+      if (consecutiveWebCodecsErrsRef.current >= 5) {
+        webCodecsDecodedOnceRef.current = false;
+        consecutiveWebCodecsErrsRef.current = 0;
+        triggerFallback(reason);
         return;
       }
       if (now - lastWebCodecsErrAtRef.current > 5000) {
@@ -445,6 +453,7 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
           const dec = new VideoDecoder({
             output(frame) {
               webCodecsDecodedOnceRef.current = true;
+              consecutiveWebCodecsErrsRef.current = 0;
               if (pendingFrameRef.current) {
                 pendingFrameRef.current.close();
               }

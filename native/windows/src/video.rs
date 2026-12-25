@@ -39,6 +39,34 @@ fn compute_scaled_even_dimensions(src_w: u32, src_h: u32, max_width: u32) -> (u3
     )
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn ensure_idr_has_sps_pps(
+    data: Vec<u8>,
+    cached_sps: &mut Option<Vec<u8>>,
+    cached_pps: &mut Option<Vec<u8>>,
+    is_keyframe: bool,
+) -> (Vec<u8>, Option<Vec<u8>>, Option<Vec<u8>>) {
+    let (obs_sps, obs_pps) = remotex_video::extract_sps_pps_from_annexb(&data);
+    if let Some(ref s) = obs_sps {
+        *cached_sps = Some(s.clone());
+    }
+    if let Some(ref p) = obs_pps {
+        *cached_pps = Some(p.clone());
+    }
+    if is_keyframe && (obs_sps.is_none() || obs_pps.is_none()) {
+        if let (Some(s), Some(p)) = (cached_sps.as_ref(), cached_pps.as_ref()) {
+            let mut combined = Vec::with_capacity(8 + s.len() + p.len() + data.len());
+            combined.extend_from_slice(&[0, 0, 0, 1]);
+            combined.extend_from_slice(s);
+            combined.extend_from_slice(&[0, 0, 0, 1]);
+            combined.extend_from_slice(p);
+            combined.extend_from_slice(&data);
+            return (combined, cached_sps.clone(), cached_pps.clone());
+        }
+    }
+    (data, obs_sps, obs_pps)
+}
+
 pub fn probe_hardware_h264_mft_count() -> Option<usize> {
     #[cfg(target_os = "windows")]
     {
@@ -88,14 +116,14 @@ pub fn probe_hardware_h264_mft_count() -> Option<usize> {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::{
-        clamp_even_dimension, compute_scaled_even_dimensions, pack_u32_pair,
-        MAX_WINDOWS_ENCODE_WIDTH,
+        clamp_even_dimension, compute_scaled_even_dimensions, ensure_idr_has_sps_pps,
+        pack_u32_pair, MAX_WINDOWS_ENCODE_WIDTH,
     };
     use remotex_capture::{CapturedFrame, PixelFormat};
     use remotex_core::{CoreError, CoreResult};
     use remotex_video::{
-        bgra_downscale_to_nv12_bt709, contains_idr_nalu, extract_sps_pps_from_annexb,
-        EncodedPacket, EncoderConfig, H264PacketFormat,
+        bgra_downscale_to_nv12_bt709, contains_idr_nalu, EncodedPacket, EncoderConfig,
+        H264PacketFormat,
     };
     use std::collections::VecDeque;
     use std::mem::ManuallyDrop;
@@ -175,6 +203,8 @@ mod win_impl {
         max_encode_width: u32,
         mf_started: bool,
         force_next_keyframe: bool,
+        cached_sps: Option<Vec<u8>>,
+        cached_pps: Option<Vec<u8>>,
         sequence: u64,
     }
 
@@ -424,8 +454,13 @@ mod win_impl {
                                 .GetUINT32(&MFSampleExtension_CleanPoint)
                                 .map(|v| v != 0)
                                 .unwrap_or(false);
-                            let (sps, pps) = extract_sps_pps_from_annexb(&data);
                             let is_keyframe = clean_point || contains_idr_nalu(&data);
+                            let (data, sps, pps) = ensure_idr_has_sps_pps(
+                                data,
+                                &mut self.cached_sps,
+                                &mut self.cached_pps,
+                                is_keyframe,
+                            );
                             let seq = self.sequence;
                             self.sequence = self.sequence.saturating_add(1);
 
@@ -612,6 +647,8 @@ mod win_impl {
             max_encode_width: MAX_WINDOWS_ENCODE_WIDTH,
             mf_started: true,
             force_next_keyframe: true,
+            cached_sps: None,
+            cached_pps: None,
             sequence: 0,
         })
     }
@@ -884,6 +921,35 @@ mod tests {
             compute_scaled_even_dimensions(1024, 768, MAX_WINDOWS_ENCODE_WIDTH),
             (1024, 768)
         );
+    }
+
+    #[test]
+    fn caches_sps_pps_and_prepends_them_to_subsequent_bare_idr() {
+        let sps_nal = [0x67u8, 0x4D, 0x00, 0x2A, 0x95];
+        let pps_nal = [0x68u8, 0xEE, 0x3C, 0x80];
+        let idr_nal = [0x65u8, 0x88, 0x84, 0x00];
+
+        let mut first = Vec::new();
+        for n in [&sps_nal[..], &pps_nal[..], &idr_nal[..]] {
+            first.extend_from_slice(&[0, 0, 0, 1]);
+            first.extend_from_slice(n);
+        }
+        let mut cached_sps = None;
+        let mut cached_pps = None;
+
+        let (out1, s1, p1) = ensure_idr_has_sps_pps(first, &mut cached_sps, &mut cached_pps, true);
+        assert_eq!(s1.as_deref(), Some(&sps_nal[..]));
+        assert_eq!(p1.as_deref(), Some(&pps_nal[..]));
+        assert_eq!(remotex_video::parse_annexb_nalus(&out1).len(), 3);
+
+        let mut bare_idr = vec![0, 0, 0, 1];
+        bare_idr.extend_from_slice(&idr_nal);
+        let (out2, s2, p2) =
+            ensure_idr_has_sps_pps(bare_idr, &mut cached_sps, &mut cached_pps, true);
+        assert_eq!(s2.as_deref(), Some(&sps_nal[..]));
+        assert_eq!(p2.as_deref(), Some(&pps_nal[..]));
+        let nalus = remotex_video::parse_annexb_nalus(&out2);
+        assert_eq!(nalus, vec![&sps_nal[..], &pps_nal[..], &idr_nal[..]]);
     }
 
     #[cfg(not(target_os = "windows"))]
