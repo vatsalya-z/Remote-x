@@ -171,8 +171,11 @@ function DesktopShell() {
     }
   };
 
-  const globalPendingRequest =
-    route !== 'dashboard' ? (globalSnapshot?.incomingRequests[0] ?? null) : null;
+  const liveIncomingRequests = (globalSnapshot?.incomingRequests ?? []).filter((r) => {
+    const exp = Date.parse(r.expiresAt);
+    return !Number.isFinite(exp) || exp > Date.now();
+  });
+  const globalPendingRequest = route !== 'dashboard' ? (liveIncomingRequests[0] ?? null) : null;
   const showGlobalSessionBar =
     globalSnapshot !== null &&
     globalSnapshot.sessionState === 'active' &&
@@ -181,23 +184,49 @@ function DesktopShell() {
 
   return (
     <div className="app-frame">
-      <TopCommandBar
+      <Sidebar
         activeRoute={route}
         onNavigate={setRoute}
-        onQuickConnect={openConnectWithId}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        snapshot={globalSnapshot}
-        signedInLabel={authUser?.displayName || authUser?.email?.split('@')[0] || null}
-        isNative={nativeActive}
+        appVersion={systemInfo?.appVersion ?? '0.1.0'}
+        runtimeMode={systemInfo?.runtimeMode ?? 'browser_preview'}
       />
 
-      <div className="app-shell">
-        <Sidebar
-          activeRoute={route}
+      <div className="app-main-shell">
+        <div className="rx-bg-waves" aria-hidden="true">
+          <svg viewBox="0 0 1200 360" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="rxWaveA" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#93c5fd" stopOpacity="0.06" />
+                <stop offset="55%" stopColor="#60a5fa" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#bfdbfe" stopOpacity="0.08" />
+              </linearGradient>
+              <linearGradient id="rxWaveB" x1="15%" y1="0%" x2="100%" y2="85%">
+                <stop offset="0%" stopColor="#dbeafe" stopOpacity="0.04" />
+                <stop offset="52%" stopColor="#3b82f6" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#93c5fd" stopOpacity="0.05" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M260,360 C420,170 590,30 850,40 C1020,46 1120,10 1200,0 L1200,360 Z"
+              fill="url(#rxWaveA)"
+            />
+            <path
+              d="M120,250 C340,120 560,210 820,105 C980,40 1110,95 1200,55 L1200,360 L120,360 Z"
+              fill="url(#rxWaveB)"
+            />
+          </svg>
+        </div>
+
+        <TopCommandBar
           onNavigate={setRoute}
-          appVersion={systemInfo?.appVersion ?? '0.1.0'}
-          runtimeMode={systemInfo?.runtimeMode ?? 'browser_preview'}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          snapshot={globalSnapshot}
+          identity={deviceIdentity}
+          signedInLabel={authUser?.displayName || authUser?.email?.split('@')[0] || null}
+          signedInEmail={authUser?.email || null}
+          isNative={nativeActive}
+          pendingRequestCount={liveIncomingRequests.length}
         />
 
         <main className="main-area">
@@ -286,10 +315,16 @@ function DesktopShell() {
                 <WelcomeScreen
                   systemInfo={systemInfo}
                   deviceIdentity={deviceIdentity}
+                  authUser={authUser}
                   accessToken={accessToken}
                   snapshot={globalSnapshot}
+                  identityBusy={identityBusy}
                   onNavigate={setRoute}
                   onConnectDevice={openConnectWithId}
+                  onReload={() => void reload()}
+                  onRotateKey={() => void rotateIdentityKey()}
+                  onRevokeIdentity={() => void revokeIdentity()}
+                  onReprovisionIdentity={() => void reprovisionIdentity()}
                 />
               ) : null}
               {route === 'dashboard' ? (
@@ -344,7 +379,12 @@ function DesktopShell() {
                 />
               ) : null}
               {route === 'settings' ? (
-                <SettingsScreen theme={theme} onSetTheme={setTheme} systemInfo={systemInfo} />
+                <SettingsScreen
+                  theme={theme}
+                  onSetTheme={setTheme}
+                  systemInfo={systemInfo}
+                  onNavigate={setRoute}
+                />
               ) : null}
               {route === 'about' ? <AboutScreen systemInfo={systemInfo} /> : null}
             </>

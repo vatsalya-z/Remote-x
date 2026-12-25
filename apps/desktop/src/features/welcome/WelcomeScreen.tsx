@@ -1,104 +1,192 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { NoticeBanner } from '../../components/NoticeBanner';
-import { fetchAddressBook, fetchSessionHistory } from '../../services/controlPlaneApi';
+import {
+  deriveWsSignalingUrl,
+  fetchAddressBook,
+  fetchSessionHistory,
+  getApiBaseUrl,
+  setApiBaseUrl,
+} from '../../services/controlPlaneApi';
+import {
+  extractErrorMessage,
+  fetchHardwareProfile,
+  registerAndConnectSignaling,
+} from '../../services/tauriBridge';
 import type {
   AddressBookEntryDto,
+  AuthUserDto,
   DesktopRoute,
+  HardwareProfileDto,
   PreviewDeviceIdentityDto,
   SessionHistoryItemDto,
   SessionRuntimeSnapshotDto,
   SystemInfoDto,
 } from '../../types/desktop';
 
-type HubTab = 'overview' | 'favorites' | 'recent' | 'registered';
-type ViewMode = 'grid' | 'list';
+function formatNineDigit(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 9);
+  const parts: string[] = [];
+  if (digits.length > 0) parts.push(digits.slice(0, 3));
+  if (digits.length > 3) parts.push(digits.slice(3, 6));
+  if (digits.length > 6) parts.push(digits.slice(6, 9));
+  return parts.join(' ');
+}
 
-interface HubDeviceTile {
+function greetingForNow(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function formatDurationMinutes(durationMs: number | null | undefined): string {
+  if (!durationMs || durationMs <= 0) return '1 min';
+  const mins = Math.max(1, Math.round(durationMs / 60_000));
+  return `${mins} min`;
+}
+
+function formatRelativeTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) return `Today, ${timeStr}`;
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+  if (isYesterday) return `Yesterday, ${timeStr}`;
+
+  const datePart = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `${datePart}, ${timeStr}`;
+}
+
+function OsIcon({ os }: { os: string }) {
+  const lower = os.toLowerCase();
+  if (lower.includes('win')) {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="#2589F5" aria-hidden="true">
+        <path d="M2.5 5.6L10.3 4.5V11.4H2.5V5.6ZM11.4 4.4L21.5 3V11.4H11.4V4.4ZM2.5 12.6H10.3V19.5L2.5 18.4V12.6ZM11.4 12.6H21.5V21L11.4 19.6V12.6Z" />
+      </svg>
+    );
+  }
+  if (lower.includes('mac') || lower.includes('darwin')) {
+    return (
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="#64748B" aria-hidden="true">
+        <path d="M16.36 12.7c.02 2.48 2.18 3.31 2.2 3.32-.02.06-.34 1.18-1.13 2.34-.68 1-1.39 2-2.5 2.02-1.09.02-1.44-.65-2.69-.65-1.25 0-1.64.63-2.67.67-1.07.04-1.89-1.07-2.58-2.06-1.41-2.03-2.48-5.73-1.04-8.23.72-1.24 2-2.03 3.39-2.05 1.05-.02 2.05.71 2.69.71.64 0 1.85-.88 3.12-.75.53.02 2.02.21 2.98 1.62-.08.05-1.78 1.04-1.77 3.06zM14.32 6.08c.57-.69.95-1.65.85-2.61-.82.03-1.82.55-2.41 1.24-.52.61-.98 1.59-.86 2.53.92.07 1.85-.47 2.42-1.16z" />
+      </svg>
+    );
+  }
+  if (lower.includes('linux') || lower.includes('ubuntu')) {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <ellipse cx="12" cy="14" rx="5.5" ry="6.5" fill="#1E293B" />
+        <ellipse cx="12" cy="15.2" rx="3.4" ry="4.4" fill="#F8FAFC" />
+        <circle cx="12" cy="7.5" r="3.8" fill="#1E293B" />
+        <circle cx="10.7" cy="6.8" r="0.8" fill="#FFFFFF" />
+        <circle cx="13.3" cy="6.8" r="0.8" fill="#FFFFFF" />
+        <path d="M10.4 8.5L12 9.8L13.6 8.5H10.4Z" fill="#F59E0B" />
+        <ellipse cx="9" cy="20.2" rx="2.3" ry="1.1" fill="#F59E0B" />
+        <ellipse cx="15" cy="20.2" rx="2.3" ry="1.1" fill="#F59E0B" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#64748B"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2.5" y="4" width="19" height="12.5" rx="2" />
+      <path d="M8.5 20h7M12 16.5V20" />
+    </svg>
+  );
+}
+
+interface HomeDeviceRow {
   id: string;
   formattedId: string;
-  label: string;
-  subtitle: string;
+  name: string;
+  os: string;
   online: boolean;
-  source: 'address-book' | 'recent' | 'registered';
-}
-
-const FAVORITES_KEY = 'remotex.favorites';
-const VIEW_MODE_KEY = 'remotex.hubViewMode';
-
-const AURORA_GRADIENTS = [
-  'radial-gradient(circle at 20% 20%, rgba(99,130,255,0.85), transparent 55%), radial-gradient(circle at 80% 75%, rgba(34,211,238,0.72), transparent 55%), linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%)',
-  'radial-gradient(circle at 75% 25%, rgba(168,85,247,0.82), transparent 55%), radial-gradient(circle at 25% 80%, rgba(56,189,248,0.68), transparent 55%), linear-gradient(135deg, #111827 0%, #311042 100%)',
-  'radial-gradient(circle at 25% 75%, rgba(16,185,129,0.78), transparent 55%), radial-gradient(circle at 80% 25%, rgba(59,130,246,0.74), transparent 55%), linear-gradient(135deg, #0c1f24 0%, #132247 100%)',
-  'radial-gradient(circle at 30% 20%, rgba(244,114,182,0.76), transparent 52%), radial-gradient(circle at 78% 80%, rgba(99,102,241,0.78), transparent 56%), linear-gradient(135deg, #18142b 0%, #1e293b 100%)',
-  'radial-gradient(circle at 70% 25%, rgba(245,158,11,0.72), transparent 52%), radial-gradient(circle at 22% 82%, rgba(236,72,153,0.66), transparent 56%), linear-gradient(135deg, #1f1721 0%, #241936 100%)',
-  'radial-gradient(circle at 20% 30%, rgba(34,211,238,0.8), transparent 54%), radial-gradient(circle at 82% 72%, rgba(129,140,248,0.72), transparent 54%), linear-gradient(135deg, #0d1a26 0%, #1a1f3c 100%)',
-];
-
-function formatNineDigit(raw: string): string {
-  const digits = raw.replace(/\s+/g, '');
-  if (/^\d{9}$/.test(digits)) {
-    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 9)}`;
-  }
-  return raw;
-}
-
-function auroraForId(raw: string): string {
-  let sum = 0;
-  for (let i = 0; i < raw.length; i += 1) {
-    sum += raw.charCodeAt(i);
-  }
-  return AURORA_GRADIENTS[sum % AURORA_GRADIENTS.length] ?? AURORA_GRADIENTS[0]!;
-}
-
-function loadFavorites(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(FAVORITES_KEY);
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr)
-      ? new Set(arr.filter((v): v is string => typeof v === 'string'))
-      : new Set();
-  } catch {
-    return new Set();
-  }
+  isCurrent: boolean;
 }
 
 export function WelcomeScreen({
   systemInfo,
   deviceIdentity,
-  accessToken,
-  snapshot,
+  authUser = null,
+  accessToken = null,
+  snapshot = null,
+  identityBusy = false,
   onNavigate,
   onConnectDevice,
+  onReload,
+  onRotateKey,
+  onRevokeIdentity,
+  onReprovisionIdentity,
 }: {
   systemInfo: SystemInfoDto;
   deviceIdentity?: PreviewDeviceIdentityDto | null;
+  authUser?: AuthUserDto | null;
   accessToken?: string | null;
   snapshot?: SessionRuntimeSnapshotDto | null;
+  identityBusy?: boolean;
   onNavigate: (route: DesktopRoute) => void;
   onConnectDevice?: (deviceId: string) => void;
+  onReload?: () => void;
+  onRotateKey?: () => void;
+  onRevokeIdentity?: () => void;
+  onReprovisionIdentity?: () => void;
 }) {
   const isNative = systemInfo.runtimeMode === 'tauri';
-  const [hubTab, setHubTab] = useState<HubTab>('overview');
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    try {
-      return window.localStorage.getItem(VIEW_MODE_KEY) === 'list' ? 'list' : 'grid';
-    } catch {
-      return 'grid';
-    }
-  });
-  const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
+  const [remoteId, setRemoteId] = useState('');
   const [copied, setCopied] = useState(false);
+  const [hw, setHw] = useState<HardwareProfileDto | null>(null);
   const [addressBook, setAddressBook] = useState<AddressBookEntryDto[]>([]);
   const [history, setHistory] = useState<SessionHistoryItemDto[]>([]);
+  const [manageOpen, setManageOpen] = useState(false);
+  const [apiUrl, setApiUrl] = useState(() => getApiBaseUrl());
+  const [wsUrl, setWsUrl] = useState(() => deriveWsSignalingUrl(getApiBaseUrl()));
+  const [deviceLabel, setDeviceLabel] = useState(() =>
+    systemInfo.os === 'windows'
+      ? 'Windows PC'
+      : systemInfo.os === 'linux'
+        ? 'Linux Device'
+        : 'MacBook Air',
+  );
+  const [busyAction, setBusyAction] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(VIEW_MODE_KEY, viewMode);
-    } catch {
-      // Ignore storage failures.
-    }
-  }, [viewMode]);
+    if (!isNative) return;
+    let cancelled = false;
+    void fetchHardwareProfile()
+      .then((profile) => {
+        if (!cancelled && profile) {
+          setHw(profile);
+          setDeviceLabel(`${profile.chip} (${profile.model})`);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isNative]);
 
   useEffect(() => {
     if (!accessToken) {
@@ -122,533 +210,746 @@ export function WelcomeScreen({
     };
   }, [accessToken]);
 
-  const toggleFavorite = (rawDigits: string) => {
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      if (next.has(rawDigits)) {
-        next.delete(rawDigits);
-      } else {
-        next.add(rawDigits);
-      }
-      try {
-        window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(Array.from(next)));
-      } catch {
-        // Ignore storage failures.
-      }
-      return next;
-    });
-  };
+  const localDigits = deviceIdentity?.previewDeviceId.replace(/\s+/g, '') ?? '';
+  const hasValidLocalId = Boolean(
+    deviceIdentity?.formattedDeviceId && !deviceIdentity.formattedDeviceId.includes('-'),
+  );
+  const signalingOnline = snapshot?.signalingState === 'online';
+  const isRevoked = deviceIdentity?.status === 'revoked';
+
+  const friendlyName = hw
+    ? hw.chip
+    : systemInfo.os === 'windows'
+      ? 'Windows PC'
+      : systemInfo.os === 'linux'
+        ? 'Linux Desktop'
+        : 'MacBook Air';
+  const osSummary = hw ? `${hw.chip} • ${hw.osVersion}` : `${systemInfo.os} • ${systemInfo.arch}`;
+
+  const firstName =
+    authUser?.displayName?.trim().split(/\s+/)[0] || authUser?.email?.split('@')[0] || '';
+  const greetingHeading = firstName
+    ? `${greetingForNow()}, ${firstName}`
+    : `${greetingForNow()}, Welcome back`;
 
   const handleCopyId = () => {
-    const id = deviceIdentity?.formattedDeviceId;
-    if (!id || id.includes('-')) return;
-    void navigator.clipboard?.writeText(id.replace(/\s+/g, '')).catch(() => {});
+    if (!hasValidLocalId || !deviceIdentity) return;
+    void navigator.clipboard
+      ?.writeText(deviceIdentity.formattedDeviceId.replace(/\s+/g, ''))
+      .catch(() => {});
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    window.setTimeout(() => setCopied(false), 1600);
   };
 
-  const localDigits = deviceIdentity?.previewDeviceId.replace(/\s+/g, '') ?? '';
-
-  const tiles = useMemo(() => {
-    const map = new Map<string, HubDeviceTile>();
-
-    for (const ab of addressBook) {
-      const d = ab.targetPublicDeviceId.replace(/\s+/g, '');
-      map.set(d, {
-        id: d,
-        formattedId: formatNineDigit(d),
-        label: ab.alias,
-        subtitle: ab.presenceState === 'online' ? 'Online • Saved' : `${ab.presenceState} • Saved`,
-        online: ab.presenceState === 'online',
-        source: 'address-book',
-      });
-    }
-
-    for (const s of history) {
-      const hostD = s.hostPublicDeviceId.replace(/\s+/g, '');
-      const viewerD = s.viewerPublicDeviceId.replace(/\s+/g, '');
-      const peerD = localDigits && hostD === localDigits ? viewerD : hostD;
-      if (!peerD || peerD === localDigits) continue;
-      if (!map.has(peerD)) {
-        map.set(peerD, {
-          id: peerD,
-          formattedId: formatNineDigit(peerD),
-          label: 'Recent Peer',
-          subtitle: new Date(s.startedAt).toLocaleDateString(),
-          online: false,
-          source: 'recent',
-        });
+  const handleConnectSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = remoteId.replace(/\D/g, '');
+    if (cleaned.length !== 9) {
+      if (remoteId.trim().length === 0) {
+        onNavigate('connect');
+        return;
       }
+      setActionError('Please enter a valid 9-digit RemoteX ID.');
+      return;
     }
-
-    for (const rd of snapshot?.registeredDevices ?? []) {
-      const d = rd.publicDeviceId.replace(/\s+/g, '');
-      if (!d || d === localDigits || rd.isRevoked) continue;
-      if (!map.has(d)) {
-        map.set(d, {
-          id: d,
-          formattedId: formatNineDigit(d),
-          label: rd.deviceName,
-          subtitle: 'Registered on account',
-          online: false,
-          source: 'registered',
-        });
-      }
-    }
-
-    return Array.from(map.values());
-  }, [addressBook, history, localDigits, snapshot?.registeredDevices]);
-
-  const visibleTiles = useMemo(() => {
-    if (hubTab === 'favorites') return tiles.filter((t) => favorites.has(t.id));
-    if (hubTab === 'recent')
-      return tiles.filter(
-        (t) =>
-          t.source === 'recent' ||
-          history.some(
-            (h) =>
-              h.hostPublicDeviceId.replace(/\s+/g, '') === t.id ||
-              h.viewerPublicDeviceId.replace(/\s+/g, '') === t.id,
-          ),
-      );
-    if (hubTab === 'registered') {
-      return (snapshot?.registeredDevices ?? [])
-        .filter((d) => !d.isRevoked)
-        .map((d) => {
-          const digits = d.publicDeviceId.replace(/\s+/g, '');
-          return {
-            id: digits,
-            formattedId: formatNineDigit(digits),
-            label: d.deviceName,
-            subtitle: digits === localDigits ? 'This Device' : 'Account Device',
-            online: digits === localDigits && snapshot?.signalingState === 'online',
-            source: 'registered' as const,
-          };
-        });
-    }
-    return tiles;
-  }, [
-    favorites,
-    history,
-    hubTab,
-    localDigits,
-    snapshot?.registeredDevices,
-    snapshot?.signalingState,
-    tiles,
-  ]);
-
-  const connectTo = (deviceId: string) => {
+    setActionError(null);
     if (onConnectDevice) {
-      onConnectDevice(deviceId);
+      onConnectDevice(formatNineDigit(cleaned));
     } else {
       onNavigate('connect');
     }
   };
 
-  const signalingOnline = snapshot?.signalingState === 'online';
+  const handleGoOnline = async () => {
+    if (!isNative) {
+      onNavigate('dashboard');
+      return;
+    }
+    if (!accessToken) {
+      onNavigate('account');
+      return;
+    }
+    setBusyAction(true);
+    setActionError(null);
+    setActionMsg(null);
+    try {
+      const reg = await registerAndConnectSignaling({
+        apiBaseUrl: apiUrl,
+        wsUrl,
+        accessToken,
+        deviceName: deviceLabel,
+      });
+      setActionMsg(`Online as Device ID ${formatNineDigit(reg.publicDeviceId)}`);
+      onReload?.();
+      setManageOpen(false);
+    } catch (err) {
+      setActionError(extractErrorMessage(err, 'Unable to go online.'));
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const deviceRows = useMemo<HomeDeviceRow[]>(() => {
+    const map = new Map<string, HomeDeviceRow>();
+
+    // Always list the current device first
+    map.set(localDigits || 'self', {
+      id: localDigits || 'self',
+      formattedId: deviceIdentity?.formattedDeviceId ?? '--- --- ---',
+      name: `${friendlyName} (This Device)`,
+      os: systemInfo.os,
+      online: signalingOnline,
+      isCurrent: true,
+    });
+
+    for (const rd of snapshot?.registeredDevices ?? []) {
+      const digits = rd.publicDeviceId.replace(/\s+/g, '');
+      if (!digits || digits === localDigits || rd.isRevoked) continue;
+      map.set(digits, {
+        id: digits,
+        formattedId: formatNineDigit(digits),
+        name: rd.deviceName,
+        os: 'desktop',
+        online: false,
+        isCurrent: false,
+      });
+    }
+
+    for (const ab of addressBook) {
+      const digits = ab.targetPublicDeviceId.replace(/\s+/g, '');
+      if (!digits || digits === localDigits) continue;
+      map.set(digits, {
+        id: digits,
+        formattedId: formatNineDigit(digits),
+        name: ab.alias,
+        os: ab.alias.toLowerCase().includes('mac')
+          ? 'macos'
+          : ab.alias.toLowerCase().includes('ubuntu') || ab.alias.toLowerCase().includes('linux')
+            ? 'linux'
+            : 'windows',
+        online: ab.presenceState === 'online',
+        isCurrent: false,
+      });
+    }
+
+    return Array.from(map.values()).slice(0, 4);
+  }, [
+    addressBook,
+    deviceIdentity?.formattedDeviceId,
+    friendlyName,
+    localDigits,
+    signalingOnline,
+    snapshot?.registeredDevices,
+    systemInfo.os,
+  ]);
+
+  const recentRows = useMemo(() => history.slice(0, 3), [history]);
+
+  const connectTarget = (id: string) => {
+    if (onConnectDevice) {
+      onConnectDevice(id);
+    } else {
+      onNavigate('connect');
+    }
+  };
 
   return (
-    <div>
-      <header className="page-header" style={{ marginBottom: 14 }}>
-        <div>
-          <h1 className="page-title">Welcome to RemoteX</h1>
-          <p className="page-subtitle">
-            Encrypted cross-platform remote desktop workspace ({systemInfo.os} &bull;{' '}
-            {systemInfo.arch})
-          </p>
-        </div>
-        <span className={`badge ${isNative ? 'badge-ok' : 'badge-warn'}`}>
-          <span
-            className={`status-dot ${signalingOnline ? 'online' : isNative ? 'connecting' : ''}`}
-          />
-          {isNative ? (signalingOnline ? 'Ready & Online' : 'Native Ready') : 'Phase 1 Foundation'}
-        </span>
+    <div className="rx-home">
+      {/* Greeting Header */}
+      <header className="rx-home-greeting">
+        <h1>
+          {greetingHeading} <span aria-hidden="true">👋</span>
+        </h1>
+        <p>Your secure remote workspace, anywhere in the world.</p>
       </header>
 
-      {/* Hero "Your Address" Spotlight */}
-      <section className="hero-address" aria-label="Your RemoteX address">
-        <div>
-          <p className="hero-eyebrow">Your Address</p>
-          <div className="hero-id-row">
-            <span className="hero-id-number" data-testid="home-device-id">
+      {!isNative ? (
+        <NoticeBanner tone="warn">
+          <strong>Preview Mode:</strong> Live capture, input control, and WebRTC connections are{' '}
+          <strong>not implemented yet</strong> in browser preview. Launch the native{' '}
+          <code>RemoteX.app</code> build for real sessions.
+        </NoticeBanner>
+      ) : null}
+
+      {actionError ? <NoticeBanner tone="err">{actionError}</NoticeBanner> : null}
+      {actionMsg ? <NoticeBanner tone="ok">{actionMsg}</NoticeBanner> : null}
+
+      {/* Row 1: Two Hero Frosted Glass Cards */}
+      <section className="rx-hero-grid" aria-label="Device identity and remote connect">
+        {/* Left: This Device Card */}
+        <article className="rx-glass-card rx-this-device">
+          <div className="rx-card-eyebrow">
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="2.5" y="4" width="19" height="12.5" rx="2" />
+              <path d="M8.5 20h7M12 16.5V20" />
+            </svg>
+            <span>This Device</span>
+          </div>
+
+          <div className="rx-this-id-row">
+            <span
+              className="rx-this-id"
+              data-testid="home-device-id"
+              style={isRevoked ? { opacity: 0.45, textDecoration: 'line-through' } : undefined}
+            >
               {deviceIdentity?.formattedDeviceId ?? '--- --- ---'}
             </span>
             <button
               type="button"
-              className="btn"
+              className="rx-copy-icon-btn"
               onClick={handleCopyId}
-              disabled={!deviceIdentity || deviceIdentity.formattedDeviceId.includes('-')}
-              style={{ padding: '6px 12px', fontSize: 12 }}
+              disabled={!hasValidLocalId || isRevoked}
+              aria-label={copied ? 'Copied' : 'Copy ID'}
+              title={copied ? 'Copied!' : 'Copy Device ID'}
             >
-              {copied ? 'Copied!' : 'Copy ID'}
+              {copied ? (
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#16a34a"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6L9 17l-5-5" />
+                </svg>
+              ) : (
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="9" y="9" width="12" height="12" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+              )}
             </button>
           </div>
-          <div className="hero-meta-row">
-            <span className="badge">
+
+          <div className="rx-status-line">
+            {isRevoked ? (
+              <>
+                <span className="status-dot revoked" />
+                <span style={{ color: 'var(--status-err-text)' }}>Device identity revoked</span>
+                {onReprovisionIdentity ? (
+                  <button
+                    type="button"
+                    className="rx-status-link"
+                    onClick={onReprovisionIdentity}
+                    disabled={identityBusy}
+                  >
+                    Re-provision New ID
+                  </button>
+                ) : null}
+              </>
+            ) : signalingOnline ? (
+              <>
+                <span className="status-dot online" />
+                <span>Ready to connect</span>
+              </>
+            ) : (
+              <>
+                <span className="status-dot connecting" />
+                <span>{isNative ? 'Offline' : 'Preview mode'}</span>
+                {isNative ? (
+                  <button
+                    type="button"
+                    className="rx-status-link"
+                    onClick={() => void handleGoOnline()}
+                    disabled={busyAction}
+                  >
+                    {busyAction ? 'Connecting…' : 'Go Online'}
+                  </button>
+                ) : null}
+              </>
+            )}
+          </div>
+
+          <div className="rx-this-footer">
+            <span className="rx-this-os" title={osSummary}>
+              <OsIcon os={systemInfo.os} />
+              <span>{osSummary}</span>
+            </span>
+            <button
+              type="button"
+              className="rx-more-btn"
+              aria-label="Device options"
+              title="Manage device & server settings"
+              onClick={() => setManageOpen(true)}
+            >
               <svg
-                width="11"
-                height="11"
+                width="18"
+                height="18"
                 viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
+                fill="currentColor"
                 aria-hidden="true"
               >
-                <rect x="4" y="11" width="16" height="10" rx="2" />
-                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                <circle cx="5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="19" cy="12" r="1.8" />
               </svg>
-              {deviceIdentity?.storageBackend ?? 'Ed25519 Identity'}
-            </span>
-            <span className={`badge ${signalingOnline ? 'badge-ok' : ''}`}>
-              {signalingOnline
-                ? 'Signaling Online'
-                : isNative
-                  ? 'Go Online in Dashboard'
-                  : 'Preview Mode'}
-            </span>
+            </button>
           </div>
-        </div>
+        </article>
 
-        <div className="row-actions" style={{ marginTop: 0 }}>
-          <button type="button" className="btn btn-primary" onClick={() => onNavigate('dashboard')}>
-            Open Dashboard
-          </button>
-          <button type="button" className="btn" onClick={() => onNavigate('connect')}>
-            Remote Connect
-          </button>
-        </div>
+        {/* Right: Connect to a Remote Device Card */}
+        <article className="rx-glass-card rx-connect-card">
+          <h2 className="rx-connect-title">
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="var(--accent)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5" />
+            </svg>
+            <span>Connect to a Remote Device</span>
+          </h2>
+
+          <form className="rx-connect-form" onSubmit={handleConnectSubmit}>
+            <input
+              id="home-remote-id"
+              name="remoteId"
+              type="text"
+              inputMode="numeric"
+              className="rx-connect-input"
+              aria-label="Enter Remote ID"
+              placeholder="Enter Remote ID"
+              value={remoteId}
+              onChange={(e) => setRemoteId(formatNineDigit(e.target.value))}
+            />
+            <button type="submit" className="rx-connect-btn">
+              <span>Connect</span>
+              <span aria-hidden="true">&rarr;</span>
+            </button>
+          </form>
+        </article>
       </section>
 
-      {!isNative ? (
-        <NoticeBanner tone="warn">
-          <strong>Phase 1 Status:</strong> Remote screen viewing, remote input control, and WebRTC
-          connections are <strong>not implemented yet</strong> in browser preview mode. Launch the
-          native <code>RemoteX.app</code> build for live hardware capture and remote control.
-        </NoticeBanner>
-      ) : null}
-
-      {/* Discovery Filter Tabs + Grid / List Switcher */}
-      <div className="hub-toolbar">
-        <div className="hub-tabs" role="tablist" aria-label="Device collections">
-          {(
-            [
-              ['overview', 'Overview'],
-              ['favorites', `Favorites (${favorites.size})`],
-              ['recent', 'Recent Sessions'],
-              ['registered', 'Registered'],
-            ] as Array<[HubTab, string]>
-          ).map(([tabId, label]) => (
-            <button
-              key={tabId}
-              type="button"
-              role="tab"
-              aria-selected={hubTab === tabId}
-              className={`hub-tab ${hubTab === tabId ? 'active' : ''}`}
-              onClick={() => setHubTab(tabId)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="view-switcher" role="group" aria-label="Layout view switcher">
-          <button
-            type="button"
-            className={`view-btn ${viewMode === 'grid' ? 'active' : ''}`}
-            aria-label="Grid view"
-            aria-pressed={viewMode === 'grid'}
-            title="Grid view"
-            onClick={() => setViewMode('grid')}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="3" y="3" width="8" height="8" rx="1.8" />
-              <rect x="13" y="3" width="8" height="8" rx="1.8" />
-              <rect x="3" y="13" width="8" height="8" rx="1.8" />
-              <rect x="13" y="13" width="8" height="8" rx="1.8" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className={`view-btn ${viewMode === 'list' ? 'active' : ''}`}
-            aria-label="List view"
-            aria-pressed={viewMode === 'list'}
-            title="List view"
-            onClick={() => setViewMode('list')}
-          >
+      {/* Row 2: 4 Feature Quick Cards */}
+      <section className="rx-feature-row" aria-label="Workspace features">
+        <button
+          type="button"
+          className="rx-feature-card featured"
+          onClick={() => onNavigate('connect')}
+        >
+          <span className="rx-feature-icon" aria-hidden="true">
             <svg
-              width="14"
-              height="14"
+              width="26"
+              height="26"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2.4"
-              aria-hidden="true"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+              <rect x="2.5" y="4" width="19" height="12.5" rx="2" />
+              <path d="M8.5 20h7M12 16.5V20" />
             </svg>
-          </button>
-        </div>
-      </div>
+          </span>
+          <span className="rx-feature-body">
+            <span className="rx-feature-title-row">
+              <span className="rx-feature-title">Remote Control</span>
+            </span>
+            <span className="rx-feature-desc">Access and control devices</span>
+          </span>
+          <span className="rx-chevron" aria-hidden="true">
+            &rsaquo;
+          </span>
+        </button>
 
-      {/* Overview Feature Cards (Original RemoteX — zero ads) */}
-      {hubTab === 'overview' ? (
-        <section style={{ marginBottom: 24 }}>
-          <p className="section-label">Workspace Overview</p>
-          <div className="spotlight-grid">
-            <article className="spotlight-card spotlight-card-featured">
-              <div>
-                <div
-                  style={{ fontSize: 11, opacity: 0.85, fontWeight: 600, letterSpacing: '0.06em' }}
-                >
-                  REMOTEX ENGINE
-                </div>
-                <h2 style={{ margin: '6px 0 4px', fontSize: 20, fontWeight: 800 }}>
-                  v{systemInfo.appVersion} {isNative ? 'Native' : 'Preview'}
-                </h2>
-                <p style={{ margin: 0, fontSize: 12.5, opacity: 0.88 }}>
-                  HW H.264 &bull; WebRTC P2P/TURN &bull; Drag, double-click, shortcuts &amp; file
-                  transfer.
-                </p>
-              </div>
-              <div>
-                <button
-                  type="button"
-                  className="btn btn-white"
-                  onClick={() => onNavigate('connect')}
-                >
-                  New Connection
-                </button>
-              </div>
-            </article>
+        <button type="button" className="rx-feature-card" onClick={() => onNavigate('connect')}>
+          <span className="rx-feature-icon" aria-hidden="true" style={{ color: '#475569' }}>
+            <svg
+              width="25"
+              height="25"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+            </svg>
+          </span>
+          <span className="rx-feature-body">
+            <span className="rx-feature-title-row">
+              <span className="rx-feature-title">File Transfer</span>
+              <span className="rx-pill-soon">Coming Soon</span>
+            </span>
+            <span className="rx-feature-desc">Send and receive files</span>
+          </span>
+          <span className="rx-chevron" aria-hidden="true">
+            &rsaquo;
+          </span>
+        </button>
 
-            <article className="spotlight-card">
-              <div>
-                <div className="card-title" style={{ marginBottom: 6 }}>
-                  System &amp; Security
-                </div>
-                <dl style={{ margin: 0, display: 'grid', rowGap: 4, fontSize: 12.5 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <dt className="muted">Execution</dt>
-                    <dd style={{ margin: 0, fontWeight: 600 }}>{systemInfo.runtimeMode}</dd>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <dt className="muted">Platform</dt>
-                    <dd style={{ margin: 0, fontWeight: 600 }}>
-                      {systemInfo.os} ({systemInfo.arch})
-                    </dd>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <dt className="muted">Display Server</dt>
-                    <dd style={{ margin: 0, fontWeight: 600 }}>{systemInfo.displayServer}</dd>
-                  </div>
-                </dl>
-              </div>
-              <button type="button" className="btn" onClick={() => onNavigate('diagnostics')}>
-                Health &amp; AI Check
-              </button>
-            </article>
+        <button type="button" className="rx-feature-card" onClick={() => onNavigate('connect')}>
+          <span className="rx-feature-icon" aria-hidden="true">
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="8.5" y="3" width="7" height="4" rx="1" />
+              <path d="M15.5 5H18a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2.5" />
+            </svg>
+          </span>
+          <span className="rx-feature-body">
+            <span className="rx-feature-title-row">
+              <span className="rx-feature-title">Clipboard Sync</span>
+              <span className="rx-pill-soon">Coming Soon</span>
+            </span>
+            <span className="rx-feature-desc">Sync text and content</span>
+          </span>
+          <span className="rx-chevron" aria-hidden="true">
+            &rsaquo;
+          </span>
+        </button>
 
-            <article className="spotlight-card">
-              <div>
-                <div className="card-title" style={{ marginBottom: 6 }}>
-                  Quick Actions
-                </div>
-                <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-                  Manage saved devices, review session metadata, or configure LAN server settings.
-                </p>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: '6px 10px', fontSize: 12 }}
-                  onClick={() => onNavigate('address-book')}
-                >
-                  Address Book
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: '6px 10px', fontSize: 12 }}
-                  onClick={() => onNavigate('settings')}
-                >
-                  Settings
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: '6px 10px', fontSize: 12 }}
-                  onClick={() => onNavigate('account')}
-                >
-                  {accessToken ? 'Account' : 'Sign In'}
-                </button>
-              </div>
-            </article>
-          </div>
-        </section>
-      ) : null}
+        <button type="button" className="rx-feature-card" onClick={() => onNavigate('dashboard')}>
+          <span className="rx-feature-icon" aria-hidden="true">
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="2.5" y="5" width="12.5" height="9.5" rx="1.8" />
+              <path d="M6.5 18h5M9 14.5V18" />
+              <rect x="16.5" y="9" width="5" height="9" rx="1.2" />
+            </svg>
+          </span>
+          <span className="rx-feature-body">
+            <span className="rx-feature-title-row">
+              <span className="rx-feature-title">Multi-Monitor</span>
+            </span>
+            <span className="rx-feature-desc">Work with multiple displays</span>
+          </span>
+          <span className="rx-chevron" aria-hidden="true">
+            &rsaquo;
+          </span>
+        </button>
+      </section>
 
-      {/* Devices Section (Grid / List) */}
-      <section>
-        <p className="section-label">
-          {hubTab === 'favorites'
-            ? 'Favorite Devices'
-            : hubTab === 'recent'
-              ? 'Recent Sessions'
-              : hubTab === 'registered'
-                ? 'Account Devices'
-                : 'Recent & Saved Devices'}
-        </p>
-
-        {visibleTiles.length === 0 ? (
-          <div className="card" style={{ textAlign: 'center', padding: '34px 20px' }}>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>
-              {hubTab === 'favorites'
-                ? 'No favorite devices pinned yet'
-                : !accessToken
-                  ? 'Sign in to sync your devices & history'
-                  : 'No devices to display here yet'}
-            </div>
-            <p className="muted" style={{ margin: '0 auto 14px', maxWidth: 420, fontSize: 12.5 }}>
-              {hubTab === 'favorites'
-                ? 'Click the star icon on any saved or recent device tile to pin it for instant access.'
-                : 'Use the Quick Remote Address bar at the top to connect to any 9-digit RemoteX ID.'}
-            </p>
+      {/* Row 3: Two Equal Bottom Panels (My Devices & Recent Sessions) */}
+      <section className="rx-bottom-grid" aria-label="Devices and recent sessions">
+        {/* Left: My Devices */}
+        <article className="rx-list-panel">
+          <div className="rx-list-header">
+            <h2 className="rx-list-title">
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="2.5" y="4" width="19" height="12.5" rx="2" />
+                <path d="M8.5 20h7M12 16.5V20" />
+              </svg>
+              <span>My Devices ({deviceRows.length})</span>
+            </h2>
             <button
               type="button"
-              className="btn btn-primary"
-              onClick={() => onNavigate(accessToken ? 'connect' : 'account')}
+              className="rx-add-device-btn"
+              onClick={() => onNavigate('address-book')}
             >
-              {accessToken ? 'Start New Session' : 'Sign In on Account'}
+              <span aria-hidden="true">+</span>
+              <span>Add Device</span>
             </button>
           </div>
-        ) : viewMode === 'grid' ? (
-          <div className="device-grid">
-            {visibleTiles.map((tile) => {
-              const starred = favorites.has(tile.id);
-              const isSelf = tile.id === localDigits;
-              return (
-                <div
-                  key={`${tile.source}-${tile.id}`}
-                  className="device-tile"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => !isSelf && connectTo(tile.id)}
-                  onKeyDown={(e) => {
-                    if ((e.key === 'Enter' || e.key === ' ') && !isSelf) {
-                      e.preventDefault();
-                      connectTo(tile.id);
-                    }
-                  }}
-                >
-                  <div className="device-tile-art" style={{ background: auroraForId(tile.id) }}>
-                    <div className="device-tile-top">
-                      <span
-                        className={`status-dot ${tile.online ? 'online' : ''}`}
-                        title={tile.online ? 'Online' : 'Offline'}
-                      />
-                      <button
-                        type="button"
-                        className={`star-btn ${starred ? 'starred' : ''}`}
-                        aria-label={starred ? 'Remove from favorites' : 'Add to favorites'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFavorite(tile.id);
-                        }}
-                      >
-                        {starred ? '★' : '☆'}
-                      </button>
-                    </div>
-                    <span className="device-tile-id">{tile.formattedId}</span>
-                  </div>
-                  <div className="device-tile-body">
-                    <div style={{ minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontWeight: 600,
-                          fontSize: 13,
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {tile.label}
-                      </div>
-                      <div className="muted" style={{ fontSize: 11.5 }}>
-                        {tile.subtitle}
-                      </div>
-                    </div>
-                    {isSelf ? (
-                      <span className="badge badge-ok">You</span>
-                    ) : (
-                      <span
-                        style={{
-                          color: 'var(--accent)',
-                          fontSize: 12,
-                          fontWeight: 600,
-                          flexShrink: 0,
-                        }}
-                      >
-                        Connect
-                      </span>
-                    )}
+
+          <div className="rx-list-rows">
+            {deviceRows.map((d) => (
+              <div key={d.id} className="rx-panel-row">
+                <span className="rx-os-icon-box">
+                  <OsIcon os={d.os} />
+                </span>
+                <div className="rx-panel-row-main">
+                  <div className="rx-panel-row-title">{d.name}</div>
+                  <div className="rx-panel-row-sub">
+                    <span className={`status-dot ${d.online ? 'online' : ''}`} />
+                    <span>{d.online ? 'Online' : 'Offline'}</span>
                   </div>
                 </div>
-              );
-            })}
+                {d.isCurrent ? <span className="rx-badge-current">Current</span> : null}
+                <button
+                  type="button"
+                  className="rx-more-btn"
+                  aria-label={d.isCurrent ? 'Open device settings' : `Connect to ${d.name}`}
+                  onClick={() => (d.isCurrent ? setManageOpen(true) : connectTarget(d.id))}
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="5" cy="12" r="1.8" />
+                    <circle cx="12" cy="12" r="1.8" />
+                    <circle cx="19" cy="12" r="1.8" />
+                  </svg>
+                </button>
+              </div>
+            ))}
           </div>
-        ) : (
-          <div className="device-list">
-            {visibleTiles.map((tile) => {
-              const starred = favorites.has(tile.id);
-              const isSelf = tile.id === localDigits;
-              return (
-                <div key={`${tile.source}-${tile.id}`} className="device-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                    <div
-                      className="device-row-thumb"
-                      style={{ background: auroraForId(tile.id) }}
-                    />
-                    <span className={`status-dot ${tile.online ? 'online' : ''}`} />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600 }}>
-                        {tile.label}{' '}
-                        <code style={{ fontSize: 12, opacity: 0.85 }}>{tile.formattedId}</code>
-                      </div>
-                      <div className="muted" style={{ fontSize: 11.5 }}>
-                        {tile.subtitle}
+        </article>
+
+        {/* Right: Recent Sessions */}
+        <article className="rx-list-panel">
+          <div className="rx-list-header">
+            <h2 className="rx-list-title">
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7.5V12l3.2 2" />
+              </svg>
+              <span>Recent Sessions</span>
+            </h2>
+            <button
+              type="button"
+              className="rx-view-all-link"
+              onClick={() => onNavigate('history')}
+            >
+              <span>View All</span>
+              <span aria-hidden="true">&rarr;</span>
+            </button>
+          </div>
+
+          <div className="rx-list-rows">
+            {recentRows.length === 0 ? (
+              <div className="rx-empty-row">
+                {accessToken
+                  ? 'No recent sessions yet. Connect to a device above to get started.'
+                  : 'Sign in from the Account menu to sync your session history.'}
+              </div>
+            ) : (
+              recentRows.map((s) => {
+                const hostD = s.hostPublicDeviceId.replace(/\s+/g, '');
+                const viewerD = s.viewerPublicDeviceId.replace(/\s+/g, '');
+                const peerDigits = localDigits && hostD === localDigits ? viewerD : hostD;
+                const peerFormatted = formatNineDigit(peerDigits);
+                return (
+                  <div key={s.sessionId} className="rx-panel-row">
+                    <span className="rx-os-icon-box">
+                      <OsIcon os={peerDigits === hostD ? 'windows' : 'macos'} />
+                    </span>
+                    <div className="rx-panel-row-main">
+                      <div className="rx-panel-row-title">{peerFormatted}</div>
+                      <div className="rx-panel-row-sub">
+                        <span>Remote Control &bull; {formatDurationMinutes(s.durationMs)}</span>
                       </div>
                     </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="rx-panel-row-meta">
+                      {formatRelativeTimestamp(s.startedAt)}
+                    </span>
                     <button
                       type="button"
-                      className="icon-btn"
-                      aria-label={starred ? 'Remove from favorites' : 'Add to favorites'}
-                      style={{ color: starred ? '#facc15' : undefined }}
-                      onClick={() => toggleFavorite(tile.id)}
+                      className="rx-more-btn"
+                      aria-label={`Reconnect to ${peerFormatted}`}
+                      onClick={() => connectTarget(peerDigits)}
                     >
-                      {starred ? '★' : '☆'}
-                    </button>
-                    {isSelf ? (
-                      <span className="badge badge-ok">This Device</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ padding: '6px 12px', fontSize: 12 }}
-                        onClick={() => connectTo(tile.id)}
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
                       >
-                        Connect
-                      </button>
-                    )}
+                        <circle cx="5" cy="12" r="1.8" />
+                        <circle cx="12" cy="12" r="1.8" />
+                        <circle cx="19" cy="12" r="1.8" />
+                      </svg>
+                    </button>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
-        )}
+        </article>
       </section>
+
+      {/* Clean Modal for Device & Server Options (keeps Home ultra-clean) */}
+      {manageOpen ? (
+        <div
+          className="rx-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="manage-device-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setManageOpen(false);
+          }}
+        >
+          <div className="rx-modal-panel">
+            <div className="rx-modal-header">
+              <h2 id="manage-device-title" className="rx-modal-title">
+                Device &amp; Server Settings
+              </h2>
+              <button
+                type="button"
+                className="rx-more-btn"
+                aria-label="Close"
+                onClick={() => setManageOpen(false)}
+              >
+                &#10005;
+              </button>
+            </div>
+
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>
+              Device Label
+              <input
+                className="input-text"
+                style={{ marginTop: 4, fontFamily: 'var(--font-sans)' }}
+                value={deviceLabel}
+                onChange={(e) => setDeviceLabel(e.target.value)}
+              />
+            </label>
+
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>
+              API Base URL
+              <input
+                className="input-text"
+                style={{ marginTop: 4, fontSize: 12.5 }}
+                value={apiUrl}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setApiUrl(next);
+                  setApiBaseUrl(next);
+                  setWsUrl(deriveWsSignalingUrl(next));
+                }}
+              />
+            </label>
+
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>
+              WebSocket Signaling URL
+              <input
+                className="input-text"
+                style={{ marginTop: 4, fontSize: 12.5 }}
+                value={wsUrl}
+                onChange={(e) => setWsUrl(e.target.value)}
+              />
+            </label>
+
+            <div className="row-actions" style={{ marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busyAction}
+                onClick={() => void handleGoOnline()}
+              >
+                {busyAction ? 'Connecting…' : 'Register & Go Online'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setManageOpen(false);
+                  onNavigate('dashboard');
+                }}
+              >
+                Open Devices
+              </button>
+            </div>
+
+            <div
+              style={{
+                borderTop: '1px solid var(--border-subtle)',
+                paddingTop: 12,
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              {isRevoked && onReprovisionIdentity ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={identityBusy}
+                  onClick={() => {
+                    onReprovisionIdentity();
+                    setManageOpen(false);
+                  }}
+                >
+                  Re-provision New Identity
+                </button>
+              ) : (
+                <>
+                  {onRotateKey ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={identityBusy}
+                      onClick={onRotateKey}
+                    >
+                      Rotate Key
+                    </button>
+                  ) : null}
+                  {onRevokeIdentity ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={identityBusy}
+                      onClick={onRevokeIdentity}
+                    >
+                      Revoke Device
+                    </button>
+                  ) : null}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

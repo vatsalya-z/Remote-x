@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { CapabilityMatrix } from '../../components/CapabilityMatrix';
 import { ConnectionStatusCard } from '../../components/ConnectionStatusCard';
 import { DeviceIdCard } from '../../components/DeviceIdCard';
 import { HostApprovalModal } from '../../components/HostApprovalModal';
@@ -173,7 +172,11 @@ export function DashboardScreen({
     }
   };
 
-  const pendingRequest = snapshot?.incomingRequests[0] ?? null;
+  const pendingRequest =
+    snapshot?.incomingRequests.find((r) => {
+      const exp = Date.parse(r.expiresAt);
+      return !Number.isFinite(exp) || exp > Date.now();
+    }) ?? null;
 
   return (
     <div>
@@ -501,8 +504,6 @@ export function DashboardScreen({
           ) : null}
         </section>
       ) : null}
-
-      <CapabilityMatrix capabilities={systemInfo.platformCapabilities} />
     </div>
   );
 }

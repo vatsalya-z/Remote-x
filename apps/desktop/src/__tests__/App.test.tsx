@@ -18,16 +18,19 @@ function ExplodingChild(): never {
 }
 
 describe('RemoteX Desktop Shell (Phase 1)', () => {
-  it('renders welcome screen with honest Phase 1 status', async () => {
+  it('renders home screen matching the clean dashboard layout', async () => {
     render(<App />);
-    expect(await screen.findByRole('heading', { name: /Welcome to RemoteX/i })).toBeInTheDocument();
+    expect(await screen.findByText(/Your secure remote workspace/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /Connect to a Remote Device/i }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/not implemented yet/i)).toBeInTheDocument();
   });
 
-  it('navigates to dashboard showing device ID and connection status', async () => {
+  it('navigates to Devices dashboard showing device ID and connection status', async () => {
     render(<App />);
-    const openDashBtn = await screen.findByRole('button', { name: /Open Dashboard/i });
-    fireEvent.click(openDashBtn);
+    const navDevices = await screen.findByRole('button', { name: /^Devices$/i });
+    fireEvent.click(navDevices);
 
     expect(await screen.findByRole('heading', { name: /Device Dashboard/i })).toBeInTheDocument();
     expect(screen.getByTestId('device-id-display')).toBeInTheDocument();
@@ -36,8 +39,8 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
 
   it('connect screen validates device ID and never fakes connection success', async () => {
     render(<App />);
-    const navConnect = await screen.findByRole('button', { name: /^Connect$/i });
-    fireEvent.click(navConnect);
+    const remoteControlCard = await screen.findByRole('button', { name: /Remote Control/i });
+    fireEvent.click(remoteControlCard);
 
     const input = await screen.findByLabelText(/9-Digit Device ID/i);
     fireEvent.change(input, { target: { value: '482 910 334' } });
@@ -177,7 +180,8 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
 
   it('Diagnostics screen separates measured facts from AI status and never invents unavailable metrics', async () => {
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Health & AI$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Account menu/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Health & Diagnostics/i }));
 
     expect(
       await screen.findByRole('heading', { name: /Device Health & AI Diagnostics/i }),
@@ -195,7 +199,8 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
 
   it('AccountScreen enforces minLength=10 on register vs 8 on login and DiagnosticsScreen omits unregistered deviceUuid', async () => {
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Account$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Account menu/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Account & Sign In/i }));
 
     const pwdInput = await screen.findByLabelText(/Password/i);
     expect(pwdInput).toHaveAttribute('minlength', '8');
@@ -497,24 +502,21 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
     fetchSpy.mockRestore();
   });
 
-  it('supports TopCommandBar quick remote address, theme toggle, and Home Grid/List switcher', async () => {
+  it('supports Home remote connect box, account menu theme toggle, and Devices modal', async () => {
     render(<App />);
     expect(await screen.findByTestId('home-device-id')).toBeInTheDocument();
+    expect(screen.getByText(/My Devices \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Recent Sessions/i })).toBeInTheDocument();
 
-    const listBtn = screen.getByRole('button', { name: /List view/i });
-    const gridBtn = screen.getByRole('button', { name: /Grid view/i });
-    fireEvent.click(listBtn);
-    expect(listBtn).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(gridBtn);
-    expect(gridBtn).toHaveAttribute('aria-pressed', 'true');
-
-    const themeBtn = screen.getByRole('button', { name: /Toggle color theme/i });
+    fireEvent.click(screen.getByRole('button', { name: /Account menu/i }));
+    const themeBtn = screen.getByRole('menuitem', { name: /Toggle color theme/i });
     fireEvent.click(themeBtn);
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
 
-    const omnibox = screen.getByLabelText(/Quick remote address/i);
-    fireEvent.change(omnibox, { target: { value: '645 545 974' } });
-    fireEvent.click(screen.getByRole('button', { name: /Quick Connect/i }));
+    const remoteInput = screen.getByLabelText(/Enter Remote ID/i);
+    fireEvent.change(remoteInput, { target: { value: '645545974' } });
+    expect(remoteInput).toHaveValue('645 545 974');
+    fireEvent.click(screen.getByRole('button', { name: /^Connect$/i }));
 
     expect(await screen.findByLabelText(/9-Digit Device ID/i)).toHaveValue('645 545 974');
   });

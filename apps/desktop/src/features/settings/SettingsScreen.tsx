@@ -1,17 +1,25 @@
 import { useState } from 'react';
+import { CapabilityMatrix } from '../../components/CapabilityMatrix';
 import { NoticeBanner } from '../../components/NoticeBanner';
 import { getApiBaseUrl, setApiBaseUrl } from '../../services/controlPlaneApi';
 import { checkBackendHealth } from '../../services/tauriBridge';
-import type { ApiHealthResponse, SystemInfoDto, ThemeMode } from '../../types/desktop';
+import type {
+  ApiHealthResponse,
+  DesktopRoute,
+  SystemInfoDto,
+  ThemeMode,
+} from '../../types/desktop';
 
 export function SettingsScreen({
   theme,
   onSetTheme,
   systemInfo,
+  onNavigate,
 }: {
   theme: ThemeMode;
   onSetTheme: (theme: ThemeMode) => void;
   systemInfo: SystemInfoDto;
+  onNavigate?: (route: DesktopRoute) => void;
 }) {
   const [apiUrl, setApiUrl] = useState(() => getApiBaseUrl());
   const [checking, setChecking] = useState(false);
@@ -38,7 +46,7 @@ export function SettingsScreen({
         <div>
           <h1 className="page-title">Settings</h1>
           <p className="page-subtitle">
-            Appearance preferences, backend health probe, and OS permission transparency.
+            Appearance preferences, server health check, diagnostics, and platform capabilities.
           </p>
         </div>
       </header>
@@ -102,11 +110,44 @@ export function SettingsScreen({
         </section>
       </div>
 
+      {onNavigate ? (
+        <div className="grid-2">
+          <section className="card">
+            <h2 className="card-title">Account &amp; Security</h2>
+            <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+              Sign in, manage your profile, or enable TOTP two-factor authentication.
+            </p>
+            <div className="row-actions">
+              <button type="button" className="btn" onClick={() => onNavigate('account')}>
+                Open Account &amp; MFA
+              </button>
+            </div>
+          </section>
+
+          <section className="card">
+            <h2 className="card-title">Health, Diagnostics &amp; Info</h2>
+            <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+              Inspect observed system metrics, troubleshooting assistant, and app version details.
+            </p>
+            <div className="row-actions">
+              <button type="button" className="btn" onClick={() => onNavigate('diagnostics')}>
+                Health &amp; AI Diagnostics
+              </button>
+              <button type="button" className="btn" onClick={() => onNavigate('about')}>
+                About RemoteX
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
       <NoticeBanner tone="info">
         <strong>Security Policy:</strong> Desktop clients never embed Supabase secret keys, never
         silently request OS permissions, and never expose shell execution commands. Active OS
         adapter: <code>{systemInfo.platformCapabilities.adapterName}</code>.
       </NoticeBanner>
+
+      <CapabilityMatrix capabilities={systemInfo.platformCapabilities} />
     </div>
   );
 }
