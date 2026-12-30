@@ -505,8 +505,22 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
   it('supports Home remote connect box, account menu theme toggle, and Devices modal', async () => {
     render(<App />);
     expect(await screen.findByTestId('home-device-id')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Your Devices & Recent/i })).toBeInTheDocument();
     expect(screen.getByText(/My Devices \(1\)/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Recent Sessions/i })).toBeInTheDocument();
+
+    const favTab = screen.getByRole('tab', { name: /^Favorites$/i });
+    fireEvent.click(favTab);
+    expect(favTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(/No favorite devices yet/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /^All$/i }));
+
+    const listBtn = screen.getByRole('button', { name: /List view/i });
+    const gridBtn = screen.getByRole('button', { name: /Grid view/i });
+    fireEvent.click(listBtn);
+    expect(listBtn).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(gridBtn);
+    expect(gridBtn).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: /Account menu/i }));
     const themeBtn = screen.getByRole('menuitem', { name: /Toggle color theme/i });

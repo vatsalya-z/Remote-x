@@ -132,7 +132,7 @@ impl PlatformAdapter for MacOsPlatformAdapter {
                     key: CapabilityKey::ScreenCapture,
                     label: "Screen Capture".to_string(),
                     state: screen_state,
-                    detail: "Apple ScreenCaptureKit (SCStream NV12) + bounded queue; VideoToolbox H.264 encode/decode.".to_string(),
+                    detail: "Apple ScreenCaptureKit (12.3+) / CGDisplayStream (10.15–12.2) NV12 + VideoToolbox H.264 encode/decode.".to_string(),
                 },
                 CapabilityItem {
                     key: CapabilityKey::RemoteInput,
@@ -245,6 +245,7 @@ mod tests {
         let mut dec = MacOsVideoToolboxDecoder::new().expect("vt decoder");
 
         let enc_info = enc.backend_info();
+        #[cfg(target_arch = "aarch64")]
         assert!(
             enc_info.hardware_accelerated,
             "Expected Apple Silicon hardware H.264 encoder"
@@ -302,6 +303,7 @@ mod tests {
 
         assert!(saw_keyframe);
         assert!(decoded_count >= 12);
+        #[cfg(target_arch = "aarch64")]
         assert!(dec.backend_info().hardware_accelerated);
     }
 }

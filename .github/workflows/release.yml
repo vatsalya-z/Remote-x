@@ -28,9 +28,10 @@ jobs:
           - label: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
-          - label: macos-arm64
+          - label: macos-universal
             os: macos-latest
-            target: aarch64-apple-darwin
+            target: universal-apple-darwin
+            rust_targets: aarch64-apple-darwin x86_64-apple-darwin
           - label: linux-x86_64
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -49,7 +50,7 @@ jobs:
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets || matrix.target }}
 
       - name: Install Linux Tauri & PipeWire dependencies
         if: runner.os == 'Linux'
@@ -78,6 +79,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         env:
+          MACOSX_DEPLOYMENT_TARGET: '10.15'
           _APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           _APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           _APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -125,7 +127,7 @@ jobs:
           if [ -d "target/${{ matrix.target }}/release/bundle/macos/RemoteX.app" ]; then
             ditto -c -k --sequesterRsrc --keepParent \
               "target/${{ matrix.target }}/release/bundle/macos/RemoteX.app" \
-              "release-artifacts/RemoteX-macOS-arm64.zip"
+              "release-artifacts/RemoteX-macOS-Universal.zip"
           fi
           ls -lh release-artifacts/
           (cd release-artifacts && (shasum -a 256 * || sha256sum *) > SHA256SUMS-${{ matrix.label }}.txt)

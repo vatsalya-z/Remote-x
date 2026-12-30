@@ -116,6 +116,34 @@ function OsIcon({ os }: { os: string }) {
   );
 }
 
+type YdrTab = 'all' | 'mine' | 'favorites' | 'recent';
+type YdrViewMode = 'grid' | 'list';
+
+const FAVORITES_KEY = 'remotex.favorites';
+const VIEW_MODE_KEY = 'remotex.hubViewMode';
+const AURORA_CLASSES = ['rx-art-blue', 'rx-art-indigo', 'rx-art-emerald', 'rx-art-slate'] as const;
+
+function auroraClassForId(raw: string): string {
+  let sum = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    sum += raw.charCodeAt(i);
+  }
+  return AURORA_CLASSES[sum % AURORA_CLASSES.length] ?? 'rx-art-blue';
+}
+
+function loadFavorites(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(FAVORITES_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr)
+      ? new Set(arr.filter((v): v is string => typeof v === 'string'))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
 interface HomeDeviceRow {
   id: string;
   formattedId: string;
@@ -123,6 +151,19 @@ interface HomeDeviceRow {
   os: string;
   online: boolean;
   isCurrent: boolean;
+}
+
+interface YdrDeviceTile {
+  id: string;
+  formattedId: string;
+  name: string;
+  osLabel: string;
+  lastText: string;
+  online: boolean;
+  mine: boolean;
+  recent: boolean;
+  isCurrent: boolean;
+  artClass: string;
 }
 
 export function WelcomeScreen({
@@ -171,6 +212,40 @@ export function WelcomeScreen({
   const [busyAction, setBusyAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [ydrTab, setYdrTab] = useState<YdrTab>('all');
+  const [viewMode, setViewMode] = useState<YdrViewMode>(() => {
+    try {
+      return window.localStorage.getItem(VIEW_MODE_KEY) === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(VIEW_MODE_KEY, viewMode);
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [viewMode]);
+
+  const toggleFavorite = (deviceId: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(deviceId)) {
+        next.delete(deviceId);
+      } else {
+        next.add(deviceId);
+      }
+      try {
+        window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(Array.from(next)));
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!isNative) return;
@@ -344,6 +419,127 @@ export function WelcomeScreen({
   ]);
 
   const recentRows = useMemo(() => history.slice(0, 3), [history]);
+
+  const ydrTiles = useMemo<YdrDeviceTile[]>(() => {
+    const map = new Map<string, YdrDeviceTile>();
+    const selfId = localDigits || 'self';
+    const currentOsLabel =
+      systemInfo.os === 'windows'
+        ? 'Windows'
+        : systemInfo.os === 'macos'
+          ? 'macOS'
+          : systemInfo.os === 'linux'
+            ? 'Linux'
+            : 'Desktop';
+
+    map.set(selfId, {
+      id: selfId,
+      formattedId: deviceIdentity?.formattedDeviceId ?? '--- --- ---',
+      name: `${friendlyName} (This Device)`,
+      osLabel: hw ? `${hw.osVersion}` : currentOsLabel,
+      lastText: signalingOnline ? 'Active now' : 'This device',
+      online: signalingOnline,
+      mine: true,
+      recent: false,
+      isCurrent: true,
+      artClass: auroraClassForId(selfId),
+    });
+
+    for (const rd of snapshot?.registeredDevices ?? []) {
+      const digits = rd.publicDeviceId.replace(/\s+/g, '');
+      if (!digits || digits === localDigits || rd.isRevoked) continue;
+      map.set(digits, {
+        id: digits,
+        formattedId: formatNineDigit(digits),
+        name: rd.deviceName,
+        osLabel: rd.deviceName.toLowerCase().includes('mac')
+          ? 'macOS'
+          : rd.deviceName.toLowerCase().includes('ubuntu') ||
+              rd.deviceName.toLowerCase().includes('linux')
+            ? 'Linux'
+            : 'Desktop',
+        lastText: 'My device',
+        online: false,
+        mine: true,
+        recent: false,
+        isCurrent: false,
+        artClass: auroraClassForId(digits),
+      });
+    }
+
+    for (const ab of addressBook) {
+      const digits = ab.targetPublicDeviceId.replace(/\s+/g, '');
+      if (!digits || digits === localDigits) continue;
+      const existing = map.get(digits);
+      map.set(digits, {
+        id: digits,
+        formattedId: formatNineDigit(digits),
+        name: ab.alias,
+        osLabel: ab.alias.toLowerCase().includes('mac')
+          ? 'macOS'
+          : ab.alias.toLowerCase().includes('ubuntu') || ab.alias.toLowerCase().includes('linux')
+            ? 'Linux'
+            : 'Windows',
+        lastText:
+          ab.presenceState === 'online'
+            ? 'Active now'
+            : ab.lastConnectedAt
+              ? formatRelativeTimestamp(ab.lastConnectedAt)
+              : 'Saved device',
+        online: ab.presenceState === 'online',
+        mine: existing?.mine ?? false,
+        recent: Boolean(ab.lastConnectedAt) || Boolean(existing?.recent),
+        isCurrent: false,
+        artClass: auroraClassForId(digits),
+      });
+    }
+
+    for (const s of history) {
+      const hostD = s.hostPublicDeviceId.replace(/\s+/g, '');
+      const viewerD = s.viewerPublicDeviceId.replace(/\s+/g, '');
+      const peerDigits = localDigits && hostD === localDigits ? viewerD : hostD;
+      if (!peerDigits || peerDigits === localDigits) continue;
+      const existing = map.get(peerDigits);
+      if (existing) {
+        existing.recent = true;
+        if (!existing.online && s.startedAt) {
+          existing.lastText = formatRelativeTimestamp(s.startedAt);
+        }
+      } else {
+        map.set(peerDigits, {
+          id: peerDigits,
+          formattedId: formatNineDigit(peerDigits),
+          name: `Device ${formatNineDigit(peerDigits)}`,
+          osLabel: 'Remote Peer',
+          lastText: formatRelativeTimestamp(s.startedAt),
+          online: false,
+          mine: false,
+          recent: true,
+          isCurrent: false,
+          artClass: auroraClassForId(peerDigits),
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }, [
+    addressBook,
+    deviceIdentity?.formattedDeviceId,
+    friendlyName,
+    history,
+    hw,
+    localDigits,
+    signalingOnline,
+    snapshot?.registeredDevices,
+    systemInfo.os,
+  ]);
+
+  const visibleYdrTiles = useMemo(() => {
+    if (ydrTab === 'mine') return ydrTiles.filter((t) => t.mine);
+    if (ydrTab === 'favorites') return ydrTiles.filter((t) => favorites.has(t.id));
+    if (ydrTab === 'recent') return ydrTiles.filter((t) => t.recent);
+    return ydrTiles;
+  }, [favorites, ydrTab, ydrTiles]);
 
   const connectTarget = (id: string) => {
     if (onConnectDevice) {
@@ -665,6 +861,225 @@ export function WelcomeScreen({
             &rsaquo;
           </span>
         </button>
+      </section>
+
+      {/* Row 2.5: Your Devices & Recent (Aurora Visual Cards) */}
+      <section className="rx-ydr-section" aria-labelledby="ydr-heading">
+        <div className="rx-ydr-header">
+          <h2 id="ydr-heading" className="rx-ydr-title">
+            Your Devices &amp; Recent
+          </h2>
+          <div className="rx-ydr-toolbar">
+            <div className="rx-ydr-tabs" role="tablist" aria-label="Device filters">
+              {(
+                [
+                  ['all', 'All'],
+                  ['mine', 'My Devices'],
+                  ['favorites', 'Favorites'],
+                  ['recent', 'Recent'],
+                ] as Array<[YdrTab, string]>
+              ).map(([tabId, label]) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  role="tab"
+                  aria-selected={ydrTab === tabId}
+                  className={`rx-ydr-tab ${ydrTab === tabId ? 'active' : ''}`}
+                  onClick={() => setYdrTab(tabId)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="rx-ydr-view-switch" role="group" aria-label="Device view mode">
+              <button
+                type="button"
+                className={`rx-ydr-view-btn ${viewMode === 'grid' ? 'active' : ''}`}
+                aria-label="Grid view"
+                aria-pressed={viewMode === 'grid'}
+                title="Grid view"
+                onClick={() => setViewMode('grid')}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={`rx-ydr-view-btn ${viewMode === 'list' ? 'active' : ''}`}
+                aria-label="List view"
+                aria-pressed={viewMode === 'list'}
+                title="List view"
+                onClick={() => setViewMode('list')}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {visibleYdrTiles.length === 0 ? (
+          <div className="rx-ydr-empty">
+            {ydrTab === 'favorites'
+              ? 'No favorite devices yet. Click the star icon on any device card to pin it here.'
+              : ydrTab === 'recent'
+                ? 'No recent connections yet. Connect to a device above to see it here.'
+                : 'No devices found in this filter.'}
+          </div>
+        ) : viewMode === 'grid' ? (
+          <div className="rx-ydr-grid">
+            {visibleYdrTiles.map((tile) => {
+              const isFav = favorites.has(tile.id);
+              return (
+                <article key={tile.id} className="rx-ydr-card">
+                  <div className={`rx-ydr-art ${tile.artClass}`}>
+                    <span className="rx-ydr-status-pill">
+                      <span className={`rx-ydr-status-dot ${tile.online ? 'online' : ''}`} />
+                      {tile.online ? 'Online' : 'Offline'}
+                    </span>
+                    <button
+                      type="button"
+                      className="rx-ydr-star-btn"
+                      aria-label={
+                        isFav
+                          ? `Remove ${tile.name} from favorites`
+                          : `Add ${tile.name} to favorites`
+                      }
+                      aria-pressed={isFav}
+                      onClick={() => toggleFavorite(tile.id)}
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill={isFav ? '#fbbf24' : 'none'}
+                        stroke={isFav ? '#fbbf24' : 'currentColor'}
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                      </svg>
+                    </button>
+                  </div>
+                  <div className="rx-ydr-body">
+                    <div className="rx-ydr-name">{tile.name}</div>
+                    <div className="rx-ydr-id">{tile.formattedId}</div>
+                    <div className="rx-ydr-meta">
+                      {tile.osLabel} &bull; {tile.lastText}
+                    </div>
+                    {tile.isCurrent ? (
+                      <button
+                        type="button"
+                        className={`rx-ydr-cta ${tile.online ? 'online' : 'offline'}`}
+                        disabled={!hasValidLocalId || isRevoked}
+                        onClick={handleCopyId}
+                      >
+                        {copied ? 'Copied!' : 'Copy ID'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`rx-ydr-cta ${tile.online ? 'online' : 'offline'}`}
+                        onClick={() => connectTarget(tile.id)}
+                      >
+                        {tile.online ? 'Connect' : 'Connect when online'}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rx-ydr-list">
+            {visibleYdrTiles.map((tile) => {
+              const isFav = favorites.has(tile.id);
+              return (
+                <div key={tile.id} className="rx-ydr-list-row">
+                  <div className={`rx-ydr-swatch ${tile.artClass}`}>
+                    <span className={`rx-ydr-status-dot ${tile.online ? 'online' : ''}`} />
+                  </div>
+                  <div className="rx-panel-row-main">
+                    <div className="rx-panel-row-title">{tile.name}</div>
+                    <div className="rx-panel-row-sub">
+                      <span className="rx-ydr-id" style={{ fontSize: 12 }}>
+                        {tile.formattedId}
+                      </span>
+                      <span>&bull;</span>
+                      <span>{tile.osLabel}</span>
+                      <span>&bull;</span>
+                      <span>{tile.online ? 'Online' : tile.lastText}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="rx-ydr-star-btn list"
+                    aria-label={
+                      isFav ? `Remove ${tile.name} from favorites` : `Add ${tile.name} to favorites`
+                    }
+                    aria-pressed={isFav}
+                    onClick={() => toggleFavorite(tile.id)}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill={isFav ? '#f59e0b' : 'none'}
+                      stroke={isFav ? '#f59e0b' : 'currentColor'}
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                    </svg>
+                  </button>
+                  {tile.isCurrent ? (
+                    <button
+                      type="button"
+                      className="rx-add-device-btn"
+                      disabled={!hasValidLocalId || isRevoked}
+                      onClick={handleCopyId}
+                    >
+                      {copied ? 'Copied!' : 'Copy ID'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={tile.online ? 'btn btn-primary' : 'rx-add-device-btn'}
+                      onClick={() => connectTarget(tile.id)}
+                    >
+                      Connect
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Row 3: Two Equal Bottom Panels (My Devices & Recent Sessions) */}

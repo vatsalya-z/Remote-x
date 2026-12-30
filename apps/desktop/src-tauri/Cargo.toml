@@ -10,6 +10,14 @@ publish.workspace = true
 name = "remotex_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+phase-h-validator = []
+
+[[bin]]
+name = "phase_h_validator"
+path = "src/bin/phase_h_validator.rs"
+required-features = ["phase-h-validator"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

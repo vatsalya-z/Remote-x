@@ -56,6 +56,21 @@ void main() {
   gl_FragColor = vec4(clamp(vec3(r, g, b), 0.0, 1.0), 1.0);
 }`;
 
+const NV12_FRAG_SRC_GL1 = `
+precision mediump float;
+varying vec2 v_uv;
+uniform sampler2D u_y;
+uniform sampler2D u_uv;
+void main() {
+  float y = (texture2D(u_y, v_uv).r - 0.062745) * 1.164383;
+  vec2 uv = texture2D(u_uv, v_uv).ra - vec2(0.5, 0.5);
+  // BT.709 limited-range NV12 -> RGB (WebGL1 LUMINANCE + LUMINANCE_ALPHA)
+  float r = y + 1.792741 * uv.g;
+  float g = y - 0.213248 * uv.r - 0.532909 * uv.g;
+  float b = y + 2.112402 * uv.r;
+  gl_FragColor = vec4(clamp(vec3(r, g, b), 0.0, 1.0), 1.0);
+}`;
+
 function avccBytesEqual(a: Uint8Array | null, b: Uint8Array): boolean {
   if (!a || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -84,7 +99,7 @@ export function detectVideoRendererTier(): VideoRendererTier {
   }
   try {
     const probe = document.createElement('canvas');
-    if (probe.getContext('webgl2')) {
+    if (probe.getContext('webgl2') || probe.getContext('webgl')) {
       return 'webgl2-nv12';
     }
   } catch {
@@ -184,7 +199,8 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
     const pendingFrameRef = useRef<VideoFrame | null>(null);
     const renderRafRef = useRef<number | null>(null);
     const glStateRef = useRef<{
-      gl: WebGL2RenderingContext;
+      gl: WebGL2RenderingContext | WebGLRenderingContext;
+      isWebGl2: boolean;
       program: WebGLProgram;
       yTex: WebGLTexture;
       uvTex: WebGLTexture;
@@ -286,7 +302,9 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
 
     const initWebGl2 = (canvas: HTMLCanvasElement) => {
       if (glStateRef.current) return true;
-      const gl = canvas.getContext('webgl2');
+      const gl2 = canvas.getContext('webgl2');
+      const isWebGl2 = Boolean(gl2);
+      const gl = gl2 ?? canvas.getContext('webgl');
       if (!gl) return false;
       const vs = gl.createShader(gl.VERTEX_SHADER);
       const fs = gl.createShader(gl.FRAGMENT_SHADER);
@@ -294,7 +312,7 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
       if (!vs || !fs || !program) return false;
       gl.shaderSource(vs, NV12_VERT_SRC);
       gl.compileShader(vs);
-      gl.shaderSource(fs, NV12_FRAG_SRC);
+      gl.shaderSource(fs, isWebGl2 ? NV12_FRAG_SRC : NV12_FRAG_SRC_GL1);
       gl.compileShader(fs);
       gl.attachShader(program, vs);
       gl.attachShader(program, fs);
@@ -325,7 +343,7 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
       const uUvLoc = gl.getUniformLocation(program, 'u_uv');
       gl.uniform1i(uYLoc, 0);
       gl.uniform1i(uUvLoc, 1);
-      glStateRef.current = { gl, program, yTex, uvTex, uYLoc, uUvLoc, texW: 0, texH: 0 };
+      glStateRef.current = { gl, isWebGl2, program, yTex, uvTex, uYLoc, uUvLoc, texW: 0, texH: 0 };
       return true;
     };
 
@@ -561,40 +579,119 @@ export const RemoteVideoCanvas = React.forwardRef<RemoteVideoCanvasHandle, Remot
       gl.useProgram(program);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, yTex);
-      if (resized) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, yView);
-      } else {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, yView);
-      }
+      if (state.isWebGl2) {
+        const gl2 = gl as WebGL2RenderingContext;
+        if (resized) {
+          gl2.texImage2D(
+            gl2.TEXTURE_2D,
+            0,
+            gl2.R8,
+            width,
+            height,
+            0,
+            gl2.RED,
+            gl2.UNSIGNED_BYTE,
+            yView,
+          );
+        } else {
+          gl2.texSubImage2D(
+            gl2.TEXTURE_2D,
+            0,
+            0,
+            0,
+            width,
+            height,
+            gl2.RED,
+            gl2.UNSIGNED_BYTE,
+            yView,
+          );
+        }
 
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, uvTex);
-      if (resized) {
-        gl.texImage2D(
-          gl.TEXTURE_2D,
-          0,
-          gl.RG8,
-          width / 2,
-          height / 2,
-          0,
-          gl.RG,
-          gl.UNSIGNED_BYTE,
-          uvView,
-        );
-        state.texW = width;
-        state.texH = height;
+        gl2.activeTexture(gl2.TEXTURE1);
+        gl2.bindTexture(gl2.TEXTURE_2D, uvTex);
+        if (resized) {
+          gl2.texImage2D(
+            gl2.TEXTURE_2D,
+            0,
+            gl2.RG8,
+            width / 2,
+            height / 2,
+            0,
+            gl2.RG,
+            gl2.UNSIGNED_BYTE,
+            uvView,
+          );
+          state.texW = width;
+          state.texH = height;
+        } else {
+          gl2.texSubImage2D(
+            gl2.TEXTURE_2D,
+            0,
+            0,
+            0,
+            width / 2,
+            height / 2,
+            gl2.RG,
+            gl2.UNSIGNED_BYTE,
+            uvView,
+          );
+        }
       } else {
-        gl.texSubImage2D(
-          gl.TEXTURE_2D,
-          0,
-          0,
-          0,
-          width / 2,
-          height / 2,
-          gl.RG,
-          gl.UNSIGNED_BYTE,
-          uvView,
-        );
+        if (resized) {
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.LUMINANCE,
+            width,
+            height,
+            0,
+            gl.LUMINANCE,
+            gl.UNSIGNED_BYTE,
+            yView,
+          );
+        } else {
+          gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            0,
+            0,
+            width,
+            height,
+            gl.LUMINANCE,
+            gl.UNSIGNED_BYTE,
+            yView,
+          );
+        }
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, uvTex);
+        if (resized) {
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.LUMINANCE_ALPHA,
+            width / 2,
+            height / 2,
+            0,
+            gl.LUMINANCE_ALPHA,
+            gl.UNSIGNED_BYTE,
+            uvView,
+          );
+          state.texW = width;
+          state.texH = height;
+        } else {
+          gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            0,
+            0,
+            width / 2,
+            height / 2,
+            gl.LUMINANCE_ALPHA,
+            gl.UNSIGNED_BYTE,
+            uvView,
+          );
+        }
       }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       recordRenderMs(performance.now() - t0);

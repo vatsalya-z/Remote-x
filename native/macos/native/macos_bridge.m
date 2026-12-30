@@ -7,9 +7,9 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurface.h>
-#import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <dispatch/dispatch.h>
+#import <dlfcn.h>
 #import <mach/mach.h>
 #import <mach/mach_time.h>
 #import <math.h>
@@ -210,10 +210,81 @@ int32_t rx_macos_list_displays(
 }
 
 /* =========================================================================
- * ScreenCaptureKit Stateful Multi-Display Capturer
+ * Dynamic ScreenCaptureKit (macOS 12.3+) + CGDisplayStream (10.15–12.2)
  * ========================================================================= */
 
-@interface RxMacStreamBridge : NSObject <SCStreamOutput, SCStreamDelegate>
+/* Local-only Objective-C protocols so ARC method calls are type-checked without
+ * emitting any link-time dependency on ScreenCaptureKit.framework (12.3+). */
+@protocol RxSCDisplay <NSObject>
+@property (nonatomic, readonly) CGDirectDisplayID displayID;
+@property (nonatomic, readonly) NSInteger width;
+@property (nonatomic, readonly) NSInteger height;
+@end
+
+@protocol RxSCShareableContent <NSObject>
+@property (nonatomic, readonly) NSArray<id<RxSCDisplay>> *displays;
++ (void)getShareableContentWithCompletionHandler:(void (^)(id shareableContent, NSError *error))completionHandler;
+@end
+
+@protocol RxSCContentFilter <NSObject>
+- (instancetype)initWithDisplay:(id)display excludingWindows:(NSArray *)windows;
+@end
+
+@protocol RxSCStreamConfiguration <NSObject>
+@property (nonatomic, assign) size_t width;
+@property (nonatomic, assign) size_t height;
+@property (nonatomic, assign) OSType pixelFormat;
+@property (nonatomic, assign) CMTime minimumFrameInterval;
+@property (nonatomic, assign) NSInteger queueDepth;
+@property (nonatomic, assign) BOOL showsCursor;
+@end
+
+@protocol RxSCStream <NSObject>
+- (instancetype)initWithFilter:(id)contentFilter configuration:(id)streamConfig delegate:(id)delegate;
+- (BOOL)addStreamOutput:(id)output type:(NSInteger)type sampleHandlerQueue:(dispatch_queue_t)sampleHandlerQueue error:(NSError **)error;
+- (void)startCaptureWithCompletionHandler:(void (^)(NSError *error))completionHandler;
+- (void)stopCaptureWithCompletionHandler:(void (^)(NSError *error))completionHandler;
+@end
+
+static bool rx_ensure_sck_loaded(void) {
+    static dispatch_once_t once;
+    static bool loaded = false;
+    dispatch_once(&once, ^{
+        void *h = dlopen("/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit", RTLD_LAZY | RTLD_LOCAL);
+        loaded = (h != NULL)
+            && (NSClassFromString(@"SCShareableContent") != nil)
+            && (NSClassFromString(@"SCContentFilter") != nil)
+            && (NSClassFromString(@"SCStreamConfiguration") != nil)
+            && (NSClassFromString(@"SCStream") != nil);
+    });
+    return loaded;
+}
+
+static void rx_compute_capture_size(CGDirectDisplayID did, uint32_t fallback_w, uint32_t fallback_h, uint32_t *out_w, uint32_t *out_h) {
+    uint32_t cap_w = fallback_w;
+    uint32_t cap_h = fallback_h;
+    CGDisplayModeRef dmode = CGDisplayCopyDisplayMode(did);
+    if (dmode != NULL) {
+        uint32_t pw = (uint32_t)CGDisplayModeGetPixelWidth(dmode);
+        uint32_t ph = (uint32_t)CGDisplayModeGetPixelHeight(dmode);
+        CGDisplayModeRelease(dmode);
+        if (pw > 0 && ph > 0) {
+            cap_w = pw;
+            cap_h = ph;
+        }
+    }
+    // Cap Retina capture width to 1920 for crisp native 1080p HD while keeping memory bounded on 8 GB Macs.
+    if (cap_w > 1920 && cap_h > 0) {
+        cap_h = (uint32_t)(((double)cap_h * 1920.0) / (double)cap_w);
+        cap_w = 1920;
+    }
+    cap_w &= ~1u;
+    cap_h &= ~1u;
+    *out_w = cap_w > 0 ? cap_w : 1280;
+    *out_h = cap_h > 0 ? cap_h : 720;
+}
+
+@interface RxMacStreamBridge : NSObject
 @property (nonatomic, assign) uint32_t displayId;
 @property (nonatomic, assign) RxMacFrameCallback frameCb;
 @property (nonatomic, assign) RxMacCaptureErrorCallback errorCb;
@@ -223,11 +294,12 @@ int32_t rx_macos_list_displays(
 
 @implementation RxMacStreamBridge
 
-- (void)stream:(SCStream *)stream
+- (void)stream:(id)stream
 didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
-        ofType:(SCStreamOutputType)type {
+        ofType:(NSInteger)type {
     (void)stream;
-    if (type != SCStreamOutputTypeScreen || !self.frameCb) return;
+    // SCStreamOutputTypeScreen == 0
+    if (type != 0 || !self.frameCb) return;
     if (!CMSampleBufferDataIsReady(sampleBuffer)) return;
 
     uint64_t cb_start_us = rx_now_us();
@@ -319,7 +391,7 @@ didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
     CVPixelBufferUnlockBaseAddress(img, kCVPixelBufferLock_ReadOnly);
 }
 
-- (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
+- (void)stream:(id)stream didStopWithError:(NSError *)error {
     (void)stream;
     if (self.errorCb && error != nil) {
         self.errorCb(self.userData, error.localizedDescription.UTF8String);
@@ -328,11 +400,171 @@ didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
 
 @end
 
+typedef void (^RxCGDSFrameHandler)(int32_t status, uint64_t displayTime, IOSurfaceRef frameSurface, const void *updateRef);
+typedef CFTypeRef (*RxCGDSCreateFn)(CGDirectDisplayID display, size_t outputWidth, size_t outputHeight, int32_t pixelFormat, CFDictionaryRef properties, dispatch_queue_t queue, RxCGDSFrameHandler handler);
+typedef CGError (*RxCGDSStartFn)(CFTypeRef displayStream);
+typedef CGError (*RxCGDSStopFn)(CFTypeRef displayStream);
+
 struct RxMacCapturerHandle {
-    SCStream *stream;
+    id stream;                   // SCStream on macOS 12.3+
     RxMacStreamBridge *bridge;
+    CFTypeRef cg_stream;         // CGDisplayStreamRef on macOS 10.15–12.2
     dispatch_queue_t sample_queue;
+    _Atomic bool stopped;
+    _Atomic uint64_t cg_sequence;
 };
+
+static RxMacCapturerHandle *rx_macos_capturer_start_cgds(
+    uint32_t display_id,
+    uint32_t target_fps,
+    bool include_cursor,
+    RxMacFrameCallback frame_cb,
+    RxMacCaptureErrorCallback error_cb,
+    void *user_data,
+    char *err_buf,
+    uint32_t err_buf_len
+) {
+    (void)error_cb;
+    RxCGDSCreateFn fn_create = (RxCGDSCreateFn)dlsym(RTLD_DEFAULT, "CGDisplayStreamCreateWithDispatchQueue");
+    RxCGDSStartFn fn_start = (RxCGDSStartFn)dlsym(RTLD_DEFAULT, "CGDisplayStreamStart");
+    RxCGDSStopFn fn_stop = (RxCGDSStopFn)dlsym(RTLD_DEFAULT, "CGDisplayStreamStop");
+    if (!fn_create || !fn_start || !fn_stop) {
+        rx_write_err(err_buf, err_buf_len, "Neither ScreenCaptureKit nor CGDisplayStream is available on this macOS version");
+        return NULL;
+    }
+
+    CGDirectDisplayID target_did = CGMainDisplayID();
+    if (display_id != 0) {
+        uint32_t count = 0;
+        if (CGGetActiveDisplayList(0, NULL, &count) == kCGErrorSuccess && count > 0) {
+            CGDirectDisplayID *ids = (CGDirectDisplayID *)calloc(count, sizeof(CGDirectDisplayID));
+            if (ids) {
+                if (CGGetActiveDisplayList(count, ids, &count) == kCGErrorSuccess) {
+                    for (uint32_t i = 0; i < count; i++) {
+                        if ((uint32_t)ids[i] == display_id) {
+                            target_did = ids[i];
+                            break;
+                        }
+                    }
+                }
+                free(ids);
+            }
+        }
+    }
+
+    CGRect bounds = CGDisplayBounds(target_did);
+    uint32_t cap_w = 0, cap_h = 0;
+    rx_compute_capture_size(target_did, (uint32_t)bounds.size.width, (uint32_t)bounds.size.height, &cap_w, &cap_h);
+
+    NSMutableDictionary *props = [NSMutableDictionary dictionary];
+    CFStringRef *k_min_time = (CFStringRef *)dlsym(RTLD_DEFAULT, "kCGDisplayStreamMinimumFrameTime");
+    CFStringRef *k_cursor = (CFStringRef *)dlsym(RTLD_DEFAULT, "kCGDisplayStreamShowCursor");
+    CFStringRef *k_qdepth = (CFStringRef *)dlsym(RTLD_DEFAULT, "kCGDisplayStreamQueueDepth");
+    CFStringRef *k_aspect = (CFStringRef *)dlsym(RTLD_DEFAULT, "kCGDisplayStreamPreserveAspectRatio");
+    double fps = target_fps > 0 ? (double)target_fps : 60.0;
+    if (k_min_time && *k_min_time) props[(__bridge NSString *)*k_min_time] = @(1.0 / fps);
+    if (k_cursor && *k_cursor) props[(__bridge NSString *)*k_cursor] = @(include_cursor);
+    if (k_qdepth && *k_qdepth) props[(__bridge NSString *)*k_qdepth] = @2;
+    if (k_aspect && *k_aspect) props[(__bridge NSString *)*k_aspect] = @YES;
+
+    RxMacCapturerHandle *handle = (RxMacCapturerHandle *)calloc(1, sizeof(RxMacCapturerHandle));
+    if (!handle) {
+        rx_write_err(err_buf, err_buf_len, "Out of memory allocating capturer handle");
+        return NULL;
+    }
+    atomic_init(&handle->stopped, false);
+    atomic_init(&handle->cg_sequence, 0);
+    dispatch_queue_t q = dispatch_queue_create("io.remotex.capture.cgds", DISPATCH_QUEUE_SERIAL);
+    handle->sample_queue = q;
+    uint32_t resolved_did = (uint32_t)target_did;
+
+    CFTypeRef cg_stream = fn_create(
+        target_did,
+        cap_w,
+        cap_h,
+        (int32_t)kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        (__bridge CFDictionaryRef)props,
+        q,
+        ^(int32_t status, uint64_t displayTime, IOSurfaceRef frameSurface, const void *updateRef) {
+            (void)displayTime;
+            (void)updateRef;
+            // kCGDisplayStreamFrameStatusFrameComplete == 0
+            if (status != 0 || frameSurface == NULL || !frame_cb) return;
+            if (atomic_load(&handle->stopped)) return;
+
+            uint64_t cb_start_us = rx_now_us();
+            if (IOSurfaceLock(frameSurface, kIOSurfaceLockReadOnly, NULL) != kIOReturnSuccess) return;
+
+            size_t plane_count = IOSurfaceGetPlaneCount(frameSurface);
+            uint32_t w = (uint32_t)IOSurfaceGetWidth(frameSurface);
+            uint32_t h = (uint32_t)IOSurfaceGetHeight(frameSurface);
+            if (plane_count >= 2 && w > 0 && h > 0) {
+                const uint8_t *y_ptr = (const uint8_t *)IOSurfaceGetBaseAddressOfPlane(frameSurface, 0);
+                const uint8_t *uv_ptr = (const uint8_t *)IOSurfaceGetBaseAddressOfPlane(frameSurface, 1);
+                size_t y_stride = IOSurfaceGetBytesPerRowOfPlane(frameSurface, 0);
+                size_t uv_stride = IOSurfaceGetBytesPerRowOfPlane(frameSurface, 1);
+                size_t y_h = IOSurfaceGetHeightOfPlane(frameSurface, 0);
+                size_t uv_h = IOSurfaceGetHeightOfPlane(frameSurface, 1);
+
+                if (y_ptr && uv_ptr) {
+                    uint32_t packed_y_stride = w;
+                    uint32_t packed_uv_stride = w;
+                    size_t total_len = (size_t)packed_y_stride * y_h + (size_t)packed_uv_stride * uv_h;
+                    uint8_t *packed = (uint8_t *)malloc(total_len);
+                    if (packed) {
+                        for (size_t row = 0; row < y_h; row++) {
+                            memcpy(packed + row * packed_y_stride, y_ptr + row * y_stride, packed_y_stride);
+                        }
+                        uint8_t *dst_uv = packed + (size_t)packed_y_stride * y_h;
+                        for (size_t row = 0; row < uv_h; row++) {
+                            memcpy(dst_uv + row * packed_uv_stride, uv_ptr + row * uv_stride, packed_uv_stride);
+                        }
+                        uint64_t ts_us = cb_start_us;
+                        uint64_t seq = atomic_fetch_add(&handle->cg_sequence, 1) + 1;
+                        uint64_t cap_lat = rx_now_us() - cb_start_us;
+                        frame_cb(
+                            user_data,
+                            resolved_did,
+                            w,
+                            h,
+                            packed,
+                            (uint32_t)total_len,
+                            packed_y_stride,
+                            packed_uv_stride,
+                            ts_us,
+                            seq,
+                            cap_lat
+                        );
+                        free(packed);
+                    }
+                }
+            }
+            IOSurfaceUnlock(frameSurface, kIOSurfaceLockReadOnly, NULL);
+        }
+    );
+
+    if (!cg_stream) {
+        free(handle);
+        rx_write_err(err_buf, err_buf_len, "CGDisplayStreamCreateWithDispatchQueue returned NULL");
+        return NULL;
+    }
+
+    CGError start_err = fn_start(cg_stream);
+    if (start_err != kCGErrorSuccess) {
+        atomic_store(&handle->stopped, true);
+        fn_stop(cg_stream);
+        dispatch_sync(q, ^{});
+        CFRelease(cg_stream);
+        free(handle);
+        char msg[128];
+        snprintf(msg, sizeof(msg), "CGDisplayStreamStart failed with CGError %d", (int)start_err);
+        rx_write_err(err_buf, err_buf_len, msg);
+        return NULL;
+    }
+
+    handle->cg_stream = cg_stream;
+    return handle;
+}
 
 RxMacCapturerHandle *rx_macos_capturer_start(
     uint32_t display_id,
@@ -350,121 +582,132 @@ RxMacCapturerHandle *rx_macos_capturer_start(
     }
 
     if (@available(macOS 12.3, *)) {
-        __block SCShareableContent *content = nil;
-        __block NSError *content_err = nil;
-        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *sc, NSError *err) {
-            content = sc;
-            content_err = err;
-            dispatch_semaphore_signal(sem);
-        }];
-        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)));
+        if (rx_ensure_sck_loaded()) {
+            Class scContentCls = NSClassFromString(@"SCShareableContent");
+            Class scFilterCls = NSClassFromString(@"SCContentFilter");
+            Class scConfigCls = NSClassFromString(@"SCStreamConfiguration");
+            Class scStreamCls = NSClassFromString(@"SCStream");
 
-        if (!content || content.displays.count == 0) {
-            const char *msg = content_err ? content_err.localizedDescription.UTF8String : "No shareable SCDisplay available";
-            rx_write_err(err_buf, err_buf_len, msg);
-            return NULL;
-        }
+            __block id<RxSCShareableContent> content = nil;
+            __block NSError *content_err = nil;
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            [(Class<RxSCShareableContent>)scContentCls getShareableContentWithCompletionHandler:^(id sc, NSError *err) {
+                content = sc;
+                content_err = err;
+                dispatch_semaphore_signal(sem);
+            }];
+            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)));
 
-        SCDisplay *target = nil;
-        if (display_id != 0) {
-            for (SCDisplay *d in content.displays) {
-                if ((uint32_t)d.displayID == display_id) {
-                    target = d;
-                    break;
+            if (!content || content.displays.count == 0) {
+                const char *msg = content_err ? content_err.localizedDescription.UTF8String : "No shareable SCDisplay available";
+                rx_write_err(err_buf, err_buf_len, msg);
+                return NULL;
+            }
+
+            id<RxSCDisplay> target = nil;
+            if (display_id != 0) {
+                for (id<RxSCDisplay> d in content.displays) {
+                    if ((uint32_t)d.displayID == display_id) {
+                        target = d;
+                        break;
+                    }
                 }
             }
-        }
-        if (!target) {
-            CGDirectDisplayID main_id = CGMainDisplayID();
-            for (SCDisplay *d in content.displays) {
-                if (d.displayID == main_id) {
-                    target = d;
-                    break;
+            if (!target) {
+                CGDirectDisplayID main_id = CGMainDisplayID();
+                for (id<RxSCDisplay> d in content.displays) {
+                    if (d.displayID == main_id) {
+                        target = d;
+                        break;
+                    }
                 }
             }
-        }
-        if (!target) {
-            target = content.displays.firstObject;
-        }
-
-        SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:@[]];
-        SCStreamConfiguration *cfg = [[SCStreamConfiguration alloc] init];
-        uint32_t cap_w = (uint32_t)target.width;
-        uint32_t cap_h = (uint32_t)target.height;
-        CGDisplayModeRef dmode = CGDisplayCopyDisplayMode(target.displayID);
-        if (dmode != NULL) {
-            uint32_t pw = (uint32_t)CGDisplayModeGetPixelWidth(dmode);
-            uint32_t ph = (uint32_t)CGDisplayModeGetPixelHeight(dmode);
-            CGDisplayModeRelease(dmode);
-            if (pw > 0 && ph > 0) {
-                cap_w = pw;
-                cap_h = ph;
+            if (!target) {
+                target = content.displays.firstObject;
             }
+
+            id filter = [(id<RxSCContentFilter>)[scFilterCls alloc] initWithDisplay:target excludingWindows:@[]];
+            id<RxSCStreamConfiguration> cfg = [[scConfigCls alloc] init];
+            uint32_t cap_w = 0, cap_h = 0;
+            rx_compute_capture_size(target.displayID, (uint32_t)target.width, (uint32_t)target.height, &cap_w, &cap_h);
+            cfg.width = cap_w;
+            cfg.height = cap_h;
+            cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+            cfg.minimumFrameInterval = CMTimeMake(1, target_fps > 0 ? (int32_t)target_fps : 60);
+            cfg.queueDepth = 2;
+            cfg.showsCursor = include_cursor;
+
+            RxMacStreamBridge *bridge = [[RxMacStreamBridge alloc] init];
+            bridge.displayId = (uint32_t)target.displayID;
+            bridge.frameCb = frame_cb;
+            bridge.errorCb = error_cb;
+            bridge.userData = user_data;
+            bridge.sequence = 0;
+
+            id<RxSCStream> stream = [(id<RxSCStream>)[scStreamCls alloc] initWithFilter:filter configuration:cfg delegate:bridge];
+            dispatch_queue_t q = dispatch_queue_create("io.remotex.capture.sck", DISPATCH_QUEUE_SERIAL);
+            NSError *add_err = nil;
+            if (![stream addStreamOutput:bridge type:0 sampleHandlerQueue:q error:&add_err]) {
+                rx_write_err(err_buf, err_buf_len, add_err ? add_err.localizedDescription.UTF8String : "SCStream addStreamOutput failed");
+                return NULL;
+            }
+
+            __block NSError *start_err = nil;
+            dispatch_semaphore_t start_sem = dispatch_semaphore_create(0);
+            [stream startCaptureWithCompletionHandler:^(NSError *err) {
+                start_err = err;
+                dispatch_semaphore_signal(start_sem);
+            }];
+            dispatch_semaphore_wait(start_sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)));
+
+            if (start_err != nil) {
+                rx_write_err(err_buf, err_buf_len, start_err.localizedDescription.UTF8String);
+                return NULL;
+            }
+
+            RxMacCapturerHandle *handle = (RxMacCapturerHandle *)calloc(1, sizeof(RxMacCapturerHandle));
+            atomic_init(&handle->stopped, false);
+            handle->stream = stream;
+            handle->bridge = bridge;
+            handle->sample_queue = q;
+            return handle;
         }
-        // Cap Retina capture width to 1920 for crisp native 1080p HD while keeping memory bounded on 8 GB Macs.
-        if (cap_w > 1920 && cap_h > 0) {
-            cap_h = (uint32_t)(((double)cap_h * 1920.0) / (double)cap_w);
-            cap_w = 1920;
-        }
-        cap_w &= ~1u;
-        cap_h &= ~1u;
-        cfg.width = cap_w > 0 ? cap_w : 1280;
-        cfg.height = cap_h > 0 ? cap_h : 720;
-        cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-        cfg.minimumFrameInterval = CMTimeMake(1, target_fps > 0 ? (int32_t)target_fps : 60);
-        cfg.queueDepth = 2;
-        cfg.showsCursor = include_cursor;
-
-        RxMacStreamBridge *bridge = [[RxMacStreamBridge alloc] init];
-        bridge.displayId = (uint32_t)target.displayID;
-        bridge.frameCb = frame_cb;
-        bridge.errorCb = error_cb;
-        bridge.userData = user_data;
-        bridge.sequence = 0;
-
-        SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:bridge];
-        dispatch_queue_t q = dispatch_queue_create("io.remotex.capture.sck", DISPATCH_QUEUE_SERIAL);
-        NSError *add_err = nil;
-        if (![stream addStreamOutput:bridge type:SCStreamOutputTypeScreen sampleHandlerQueue:q error:&add_err]) {
-            rx_write_err(err_buf, err_buf_len, add_err ? add_err.localizedDescription.UTF8String : "SCStream addStreamOutput failed");
-            return NULL;
-        }
-
-        __block NSError *start_err = nil;
-        dispatch_semaphore_t start_sem = dispatch_semaphore_create(0);
-        [stream startCaptureWithCompletionHandler:^(NSError *err) {
-            start_err = err;
-            dispatch_semaphore_signal(start_sem);
-        }];
-        dispatch_semaphore_wait(start_sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)));
-
-        if (start_err != nil) {
-            rx_write_err(err_buf, err_buf_len, start_err.localizedDescription.UTF8String);
-            return NULL;
-        }
-
-        RxMacCapturerHandle *handle = (RxMacCapturerHandle *)calloc(1, sizeof(RxMacCapturerHandle));
-        handle->stream = stream;
-        handle->bridge = bridge;
-        handle->sample_queue = q;
-        return handle;
     }
 
-    rx_write_err(err_buf, err_buf_len, "ScreenCaptureKit requires macOS 12.3+");
-    return NULL;
+    return rx_macos_capturer_start_cgds(
+        display_id,
+        target_fps,
+        include_cursor,
+        frame_cb,
+        error_cb,
+        user_data,
+        err_buf,
+        err_buf_len
+    );
 }
 
 void rx_macos_capturer_stop(RxMacCapturerHandle *handle) {
     if (!handle) return;
+    atomic_store(&handle->stopped, true);
     if (handle->stream) {
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        [handle->stream stopCaptureWithCompletionHandler:^(NSError *err) {
+        [(id<RxSCStream>)handle->stream stopCaptureWithCompletionHandler:^(NSError *err) {
             (void)err;
             dispatch_semaphore_signal(sem);
         }];
         dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)));
         handle->stream = nil;
+    }
+    if (handle->cg_stream) {
+        RxCGDSStopFn fn_stop = (RxCGDSStopFn)dlsym(RTLD_DEFAULT, "CGDisplayStreamStop");
+        if (fn_stop) {
+            fn_stop(handle->cg_stream);
+        }
+        if (handle->sample_queue) {
+            dispatch_sync(handle->sample_queue, ^{});
+        }
+        CFRelease(handle->cg_stream);
+        handle->cg_stream = NULL;
     }
     handle->bridge = nil;
     handle->sample_queue = nil;
@@ -650,7 +893,11 @@ RxMacVtEncoderHandle *rx_macos_vt_encoder_create(
 
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
-    VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue);
+    if (@available(macOS 11.0, *)) {
+        if (&kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality != NULL) {
+            VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue);
+        }
+    }
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_MaxFrameDelayCount, (__bridge CFNumberRef)@0);
     VTSessionSetProperty(handle->session, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_AutoLevel);
     rx_vt_apply_bitrate_limits(handle->session, bitrate_bps);
