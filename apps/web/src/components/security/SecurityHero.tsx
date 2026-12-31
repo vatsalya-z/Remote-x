@@ -16,7 +16,7 @@ const Ambient3DOrbitCanvas = dynamic(() => import('../Ambient3DOrbitCanvas'), {
   ssr: false,
 });
 
-const HERO_PILLS = ['Ed25519 Identity', 'Signed DTLS-SRTP', 'Zero Screen Storage'];
+const HERO_PILLS = ['Verified Identity', 'End-to-End Encrypted', 'Zero Screen Storage'];
 
 export function SecurityHero() {
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -152,7 +152,7 @@ export function SecurityHero() {
           </h1>
 
           <p className="rx-sec-stagger mt-4 max-w-[490px] text-[15.5px] leading-[1.6] text-rx-body">
-            RemoteX is built around hardware-backed Ed25519 device identity, signed DTLS-SRTP media
+            RemoteX is built around hardware-backed device identity, end-to-end encrypted media
             handshakes, strict OS permission models, and zero server-side screen storage.
           </p>
 
@@ -263,7 +263,7 @@ export function SecurityHero() {
             aria-hidden="true"
           >
             <div className="rx-chip-float-a rounded-full border border-white/85 bg-white/90 px-3 py-1.5 text-[11px] font-semibold text-rx-navy shadow-[0_14px_28px_-10px_rgba(21,94,239,0.28)] backdrop-blur-md">
-              OS Keychain / DPAPI
+              OS-Protected Storage
             </div>
           </div>
 
@@ -276,7 +276,7 @@ export function SecurityHero() {
             aria-hidden="true"
           >
             <div className="rx-chip-float-b rounded-full border border-white/85 bg-white/90 px-3 py-1.5 text-[11px] font-semibold text-rx-navy shadow-[0_14px_28px_-10px_rgba(21,94,239,0.28)] backdrop-blur-md">
-              Signed DTLS Fingerprint
+              Verified Peer Session
             </div>
           </div>
 

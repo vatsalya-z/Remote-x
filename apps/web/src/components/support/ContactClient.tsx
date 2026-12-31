@@ -26,14 +26,14 @@ const CHANNELS = [
     iconAlt: '3D crystal security shield icon',
   },
   {
-    id: 'github',
-    badge: 'Public Tracker',
-    title: 'GitHub Repository',
+    id: 'downloads',
+    badge: 'Installers & Guides',
+    title: 'Downloads & Verification',
     email: null,
-    href: 'https://github.com/vatsalya-z/Remote-x/issues',
-    description: 'Track v0.1.0 releases, report reproducible bugs, and review published checksums.',
+    href: '/download',
+    description: 'Get official v0.1.0 desktop installers, setup guides, and SHA-256 checksums.',
     icon: '/images/icon-3d-folder.webp',
-    iconAlt: '3D crystal folder icon',
+    iconAlt: '3D crystal file folder icon',
   },
 ];
 
@@ -124,12 +124,10 @@ export function ContactClient() {
                     ) : (
                       <a
                         href={channel.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-rx-blue hover:underline"
                       >
-                        <span>Open GitHub Issues</span>
-                        <span aria-hidden="true">&#8599;</span>
+                        <span>Open Download Center</span>
+                        <span aria-hidden="true">&rarr;</span>
                       </a>
                     )}
                   </div>

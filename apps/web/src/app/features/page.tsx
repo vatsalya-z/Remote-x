@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'RemoteX Features | Secure Remote Desktop & Remote Support',
     description:
-      'Built on a native Rust engine, WebRTC DTLS-SRTP transport, and permission-first controls for Windows, macOS, and Linux.',
+      'High-performance native remote access with end-to-end encryption and permission-first controls for Windows, macOS, and Linux.',
   },
 };
 

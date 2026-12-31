@@ -54,8 +54,8 @@ export const FEATURE_ITEMS: FeatureItem[] = [
     id: 'high-performance-streaming',
     title: 'High-Performance Streaming',
     description:
-      'Designed around hardware-assisted video processing and WebRTC transport for responsive remote connections.',
-    details: 'Uses VideoToolbox, Media Foundation, and adaptive frame pacing over WebRTC.',
+      'Designed around hardware-assisted video processing and low-latency direct transport for responsive remote connections.',
+    details: 'Uses hardware-accelerated encoding and adaptive frame pacing for smooth HD sessions.',
     categories: ['performance'],
     icon: 'chip',
     href: '/docs',
@@ -66,7 +66,7 @@ export const FEATURE_ITEMS: FeatureItem[] = [
     title: 'End-to-End Security',
     description:
       'Device identity verification, encrypted connections, and explicit host approval help protect remote sessions.',
-    details: 'Ed25519 device keys paired with DTLS-SRTP media transport and no session storage.',
+    details: 'Verified device keys paired with encrypted transport and zero server screen storage.',
     categories: ['security'],
     icon: 'shield',
     href: '/security',
@@ -120,7 +120,7 @@ export const FEATURE_ITEMS: FeatureItem[] = [
     title: 'Cross-Platform',
     description:
       'Designed for Windows, macOS, and Linux through platform-specific native integrations.',
-    details: 'Available for Windows x64 and macOS Apple Silicon; Linux published as preview.',
+    details: 'Available for macOS (Apple Silicon & Intel) and Windows; Linux published as preview.',
     categories: ['platform'],
     icon: 'platforms',
     href: '/download',
@@ -131,7 +131,7 @@ export const FEATURE_ITEMS: FeatureItem[] = [
     title: 'Permission Control',
     description:
       'Give hosts control over session access and the permissions granted to remote users.',
-    details: 'Explicit host approval, OS-native TCC/UIPI/Portal prompts, and instant disconnect.',
+    details: 'Explicit host approval, built-in OS privacy prompts, and instant disconnect.',
     categories: ['security', 'connectivity'],
     icon: 'gear',
     href: '/security',
@@ -140,8 +140,8 @@ export const FEATURE_ITEMS: FeatureItem[] = [
 ];
 
 export const ARCHITECTURE_INDICATORS = [
-  'Rust Native Engine',
-  'WebRTC DTLS-SRTP',
-  'Tauri Desktop App',
-  'Cross-Platform Architecture',
+  'High-Performance Native Engine',
+  'End-to-End Encrypted Sessions',
+  'Lightweight Desktop App',
+  'Cross-Platform Support',
 ];

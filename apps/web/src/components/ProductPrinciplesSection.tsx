@@ -5,23 +5,23 @@ const PRINCIPLES = [
   {
     initials: 'ZP',
     title: 'Zero-Storage Media Path',
-    role: 'Privacy Architecture',
+    role: 'Privacy Commitment',
     quote:
-      'Signaling coordinates session setup over TLS/WSS. Screen video prefers direct peer-to-peer DTLS-SRTP and is never stored on RemoteX servers.',
+      'Session setup is encrypted end-to-end. Screen video prefers direct peer-to-peer streaming and is never stored on RemoteX servers.',
   },
   {
     initials: 'OC',
     title: 'OS-Native User Consent',
     role: 'Permission Model',
     quote:
-      'RemoteX honors macOS TCC prompts, Windows UIPI desktop boundaries, and Linux XDG Portals — explicit host approval is required every session.',
+      'RemoteX honors built-in macOS, Windows, and Linux system privacy prompts — explicit host approval is required every session.',
   },
   {
     initials: 'VB',
     title: 'Verifiable Releases',
-    role: 'v0.1.0 Preview Build',
+    role: 'v0.1.0 Release',
     quote:
-      'Every installer for macOS, Windows, and Linux is published with verifiable SHA-256 checksums directly on GitHub Releases.',
+      'Every installer for macOS, Windows, and Linux is published with verifiable SHA-256 integrity checksums directly on the Download page.',
   },
 ];
 

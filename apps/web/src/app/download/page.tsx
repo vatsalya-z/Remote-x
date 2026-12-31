@@ -65,7 +65,7 @@ export default function DownloadPage() {
         operatingSystem:
           'macOS 10.15+ (Universal Apple Silicon & Intel), Windows 10/11 (x64), Linux (x86_64 preview)',
         softwareVersion: '0.1.0',
-        downloadUrl: 'https://github.com/vatsalya-z/Remote-x/releases/tag/v0.1.0',
+        downloadUrl: 'https://remotex.io/download',
         publisher: { '@id': 'https://remotex.io/#organization' },
       },
     ],

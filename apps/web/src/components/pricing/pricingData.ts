@@ -42,7 +42,7 @@ export const FALLBACK_PLANS: PlanDto[] = [
   {
     code: 'pro',
     name: 'Pro Workstation',
-    description: 'Multi-monitor, encrypted file transfer, and priority Coturn relay routing.',
+    description: 'Multi-monitor, encrypted file transfer, and priority global relay routing.',
     monthlyPrices: { INR: -1, USD: -1 },
     entitlements: {
       maxDevices: 10,
@@ -117,17 +117,17 @@ export const PRICING_FAQS = [
   {
     question: 'What is included in the Starter Free plan?',
     answer:
-      'Starter Free supports personal remote access across up to 2 registered devices at $0 / ₹0 per month. It includes the exact same Ed25519 device identity, signed WebRTC DTLS-SRTP media encryption, explicit host approval, and zero server screen storage as paid plans.',
+      'Starter Free supports personal remote access across up to 2 registered devices at $0 / ₹0 per month. It includes the exact same verified device identity, end-to-end encryption, explicit host approval, and zero server screen storage as paid plans.',
   },
   {
     question: 'How do USD and INR billing work?',
     answer:
-      'RemoteX supports dual-currency monthly billing loaded directly from the authoritative API catalogue: USD plans bill via Stripe, and INR plans bill via Razorpay. When the billing API is unreachable during static generation, plans show live checkout pricing rather than stale hardcoded figures.',
+      'RemoteX supports dual-currency monthly billing in USD and INR loaded directly from our live billing catalogue. When live pricing is unreachable during static generation, plans show live checkout pricing rather than stale hardcoded figures.',
   },
   {
     question: 'Is encryption or security restricted to paid plans?',
     answer:
-      'No. Core cryptographic security — Ed25519 identity, replay nonces, signed SDP DTLS fingerprints, explicit host approval, OS-native privacy prompts, and zero server screen storage — is included unconditionally on Starter Free, Pro, and Business.',
+      'No. Core security — verified device identity, end-to-end encrypted sessions, explicit host approval, OS-native privacy prompts, and zero server screen storage — is included unconditionally on Starter Free, Pro, and Business.',
   },
   {
     question: 'Are Multi-Monitor and File Transfer enabled right now?',

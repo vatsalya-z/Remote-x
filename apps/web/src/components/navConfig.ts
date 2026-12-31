@@ -17,7 +17,7 @@ export const NAV_DROPDOWNS: NavDropdownGroup[] = [
     items: [
       {
         label: 'Features',
-        description: 'Hardware H.264 capture, multi-monitor, and input controls.',
+        description: 'Smooth HD streaming, multi-monitor, and input controls.',
         href: '/features',
       },
       {
@@ -27,7 +27,7 @@ export const NAV_DROPDOWNS: NavDropdownGroup[] = [
       },
       {
         label: 'Security',
-        description: 'Ed25519 device identity and DTLS-SRTP media protection.',
+        description: 'Verified device identity and end-to-end encrypted sessions.',
         href: '/security',
       },
       {
@@ -74,17 +74,17 @@ export const NAV_DROPDOWNS: NavDropdownGroup[] = [
       },
       {
         label: 'Security Architecture',
-        description: 'Detailed cryptographic identity and transport model.',
+        description: 'Device verification, privacy controls, and encrypted sessions.',
         href: '/security',
       },
       {
         label: 'Engineering Updates',
-        description: 'Release milestones and native engine notes.',
+        description: 'Release milestones and performance improvements.',
         href: '/blog',
       },
       {
         label: 'Blog',
-        description: 'Articles on WebRTC, Rust, and remote desktop engineering.',
+        description: 'Product releases, security commitments, and remote access guides.',
         href: '/blog',
       },
     ],

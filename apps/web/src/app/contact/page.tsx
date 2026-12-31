@@ -56,7 +56,7 @@ export default function ContactPage() {
         eyebrow="Contact"
         titlePrefix="Contact &"
         titleHighlight="security disclosure."
-        description="For commercial licensing, operator onboarding, technical support, or responsible vulnerability disclosures, reach our team directly via email or GitHub."
+        description="For commercial licensing, operator onboarding, technical support, or responsible security inquiries, reach our team directly via email."
         iconSrc="/images/icon-3d-shield.webp"
         iconAlt="3D crystal security shield"
         primaryCta={{

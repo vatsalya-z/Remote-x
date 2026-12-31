@@ -192,7 +192,7 @@ export function ConnectionLifecycleInteractive() {
                   <NodePill label="Viewer" sublabel="Client App" active={isNodeActive('viewer')} />
                   <NodePill
                     label="Control Plane"
-                    sublabel="WSS / Redis"
+                    sublabel="Encrypted Setup"
                     active={isNodeActive('signaling')}
                   />
                   <NodePill label="Host" sublabel="Remote PC" active={isNodeActive('host')} />
@@ -258,12 +258,12 @@ export function ConnectionLifecycleInteractive() {
                 </div>
                 <p className="mt-2 text-center text-[10.5px] font-medium text-rx-muted">
                   {activeStep.directBeamActive
-                    ? 'Direct P2P DTLS-SRTP media stream (control plane bypassed)'
+                    ? 'Direct encrypted P2P stream (setup server bypassed)'
                     : activeStep.beamLeftActive && activeStep.beamRightActive
-                      ? 'Signed signaling metadata routed via TLS / WSS'
+                      ? 'Encrypted session setup metadata only'
                       : activeStep.beamRightActive
                         ? 'Host reviews request and enforces OS permissions'
-                        : 'Local Ed25519 keys stay inside OS credential vaults'}
+                        : 'Private device keys stay inside OS-protected storage'}
                 </p>
               </div>
             </div>

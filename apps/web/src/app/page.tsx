@@ -15,7 +15,7 @@ const CORE_FEATURES = [
   {
     title: 'High Performance',
     description:
-      'Built around native system capabilities and WebRTC transport for responsive remote access.',
+      'Built around native system capabilities and low-latency direct streaming for responsive remote access.',
     icon: (
       <svg
         viewBox="0 0 24 24"
@@ -191,7 +191,6 @@ export default function HomePage() {
         url: 'https://remotex.io',
         description:
           'RemoteX is a cross-platform remote desktop application designed for secure remote access and support across Windows, macOS, and Linux.',
-        sameAs: ['https://github.com/vatsalya-z/Remote-x'],
       },
       {
         '@type': 'WebSite',
@@ -209,9 +208,9 @@ export default function HomePage() {
         operatingSystem:
           'Windows 10/11 (x64), macOS 10.15+ (Universal Apple Silicon & Intel), Linux (x86_64 preview)',
         softwareVersion: '0.1.0',
-        downloadUrl: 'https://github.com/vatsalya-z/Remote-x/releases/tag/v0.1.0',
+        downloadUrl: 'https://remotex.io/download',
         description:
-          'RemoteX is a cross-platform remote desktop application built with Rust, Tauri 2, and WebRTC DTLS-SRTP for secure remote access and support across Windows, macOS, and Linux.',
+          'RemoteX is a cross-platform remote desktop application designed for secure remote access and support across Windows, macOS, and Linux.',
         publisher: { '@id': 'https://remotex.io/#organization' },
       },
       {

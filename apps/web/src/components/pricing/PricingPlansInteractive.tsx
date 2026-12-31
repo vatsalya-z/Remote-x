@@ -144,8 +144,8 @@ export function PricingPlansInteractive({ plans, isLiveCatalog }: PricingPlansIn
             >
               {(
                 [
-                  { code: 'USD' as const, label: 'USD ($) · Stripe' },
-                  { code: 'INR' as const, label: 'INR (₹) · Razorpay' },
+                  { code: 'USD' as const, label: 'USD ($)' },
+                  { code: 'INR' as const, label: 'INR (₹)' },
                 ] as const
               ).map((option) => {
                 const active = currency === option.code;
@@ -252,7 +252,7 @@ export function PricingPlansInteractive({ plans, isLiveCatalog }: PricingPlansIn
                     <p className="mt-1.5 text-[11.5px] font-medium text-rx-muted">
                       {plan.monthlyPrices[currency] === 0
                         ? 'Free forever for personal use'
-                        : `Billed monthly via ${currency === 'USD' ? 'Stripe' : 'Razorpay'}`}
+                        : `Billed monthly in ${currency}`}
                     </p>
                   </div>
 
@@ -264,7 +264,7 @@ export function PricingPlansInteractive({ plans, isLiveCatalog }: PricingPlansIn
                     </li>
                     <li className="flex items-start gap-2.5 font-medium text-rx-navy">
                       <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-rx-blue" />
-                      <span>Full Ed25519 + DTLS-SRTP security</span>
+                      <span>Verified identity &amp; end-to-end encryption</span>
                     </li>
                     <li className="flex items-start gap-2.5 font-medium text-rx-navy">
                       <CheckCircleIcon
@@ -274,7 +274,7 @@ export function PricingPlansInteractive({ plans, isLiveCatalog }: PricingPlansIn
                       />
                       <span className={plan.entitlements.priorityRelay ? '' : 'text-rx-muted'}>
                         {plan.entitlements.priorityRelay
-                          ? 'Priority Coturn relay routing'
+                          ? 'Priority global relay routing'
                           : 'Standard P2P + relay fallback'}
                       </span>
                     </li>

@@ -14,8 +14,8 @@ const GROUPS: { title: string; rows: ComparisonRow[] }[] = [
   {
     title: 'Core Security (Every Plan)',
     rows: [
-      { label: 'Ed25519 Hardware-Backed Identity', renderValue: () => true },
-      { label: 'Signed WebRTC DTLS-SRTP Media', renderValue: () => true },
+      { label: 'Verified Hardware-Backed Identity', renderValue: () => true },
+      { label: 'End-to-End Encrypted Sessions', renderValue: () => true },
       { label: 'Explicit Host Approval & Revocation', renderValue: () => true },
       { label: 'Zero Server-Side Screen Storage', renderValue: () => true },
     ],
@@ -28,7 +28,7 @@ const GROUPS: { title: string; rows: ComparisonRow[] }[] = [
         renderValue: (p) => `Up to ${p.entitlements.maxDevices}`,
       },
       {
-        label: 'Priority Coturn Relay Routing',
+        label: 'Priority Global Relay Routing',
         renderValue: (p) => p.entitlements.priorityRelay,
       },
       {

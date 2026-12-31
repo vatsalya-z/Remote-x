@@ -7,7 +7,7 @@ export const HOMEPAGE_FAQS: FAQItem[] = [
   {
     question: 'What is RemoteX?',
     answer:
-      'RemoteX is a cross-platform remote desktop application designed for secure remote access and support across Windows, macOS, and Linux. It combines a Rust native engine, Tauri 2 desktop shell, and WebRTC DTLS-SRTP media transport with explicit host consent.',
+      'RemoteX is a cross-platform remote desktop application designed for secure remote access and support across Windows, macOS, and Linux. It combines a lightweight native desktop engine with end-to-end encrypted streaming and explicit host consent.',
   },
   {
     question: 'Which operating systems does RemoteX support?',
@@ -17,7 +17,7 @@ export const HOMEPAGE_FAQS: FAQItem[] = [
   {
     question: 'How does RemoteX establish a connection?',
     answer:
-      'Control-plane signaling coordinates connection requests, ICE negotiation, and key verification over TLS/WSS. Once approved, media prefers direct peer-to-peer WebRTC transport, falling back to TURN relay only when strict NAT or firewalls block direct connectivity.',
+      'An encrypted setup service coordinates connection requests and device verification. Once approved, your session prefers direct peer-to-peer streaming, using a protected relay server only when strict firewalls block a direct path.',
   },
   {
     question: 'Does RemoteX require host approval?',
@@ -27,7 +27,7 @@ export const HOMEPAGE_FAQS: FAQItem[] = [
   {
     question: 'How does RemoteX protect remote sessions?',
     answer:
-      'Device identities use Ed25519 keys stored in OS-native keystores, SDP fingerprints are signed to prevent signaling tampering, WebRTC media is encrypted with DTLS-SRTP, and hosts can revoke access immediately mid-session.',
+      'Device identities use cryptographic keys stored securely inside your operating system, connections are verified before media starts, remote streams are end-to-end encrypted, and hosts can revoke access immediately mid-session.',
   },
   {
     question: 'Is RemoteX free?',

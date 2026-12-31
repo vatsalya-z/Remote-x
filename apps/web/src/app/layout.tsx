@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'RemoteX | Secure Cross-Platform Remote Desktop Software',
     description:
-      'Cross-platform remote desktop built with Rust, Tauri 2, and WebRTC DTLS-SRTP for Windows, macOS, and Linux.',
+      'Secure, high-performance cross-platform remote desktop software for Windows, macOS, and Linux.',
   },
   icons: {
     icon: '/icon.svg',

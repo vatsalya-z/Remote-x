@@ -17,7 +17,7 @@ const Ambient3DOrbitCanvas = dynamic(() => import('../Ambient3DOrbitCanvas'), {
   ssr: false,
 });
 
-const HERO_PILLS = ['Ed25519 Signed SDP', 'Explicit Host Approval', 'Zero Media Storage'];
+const HERO_PILLS = ['Verified Device Identity', 'Explicit Host Approval', 'Zero Media Storage'];
 
 export function HowItWorksHero() {
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -153,8 +153,8 @@ export function HowItWorksHero() {
           </h1>
 
           <p className="rx-hiw-stagger mt-4 max-w-[445px] text-[15px] leading-[1.6] text-rx-body">
-            From hardware-backed Ed25519 device identity to explicit host approval and direct
-            peer-to-peer DTLS-SRTP media — see every step behind a RemoteX session.
+            From verified device identity to explicit host approval and direct encrypted
+            peer-to-peer streaming — see every step behind a RemoteX session.
           </p>
 
           <div className="rx-hiw-stagger mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -277,7 +277,7 @@ export function HowItWorksHero() {
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-[#DBEAFE] bg-white/92 px-3.5 py-1.5 text-[11px] font-semibold text-rx-navy shadow-[0_14px_28px_-10px_rgba(21,94,239,0.3)] backdrop-blur-md">
               <span className="h-2 w-2 animate-pulse rounded-full bg-rx-success shadow-[0_0_0_3px_rgba(22,163,74,0.2)]" />
-              <span>3. Encrypted DTLS-SRTP P2P</span>
+              <span>3. Encrypted Direct P2P</span>
             </div>
           </div>
         </div>

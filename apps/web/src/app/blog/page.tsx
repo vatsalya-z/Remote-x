@@ -7,7 +7,7 @@ export const metadata: Metadata = {
     absolute: 'RemoteX Engineering Blog | Architecture & Release Updates',
   },
   description:
-    'Architecture notes, low-latency H.264 pipeline benchmarks, security milestones, and release updates from the RemoteX team.',
+    'Product updates, performance milestones, security commitments, and release notes from the RemoteX team.',
   alternates: { canonical: '/blog' },
   openGraph: {
     title: 'RemoteX Engineering Blog | Architecture & Release Updates',

@@ -51,7 +51,7 @@ export const INSTALL_GUIDES: Record<InstallOs, InstallGuide> = {
         number: '2',
         title: 'Automatic Runtime Setup',
         detail:
-          'The installer bootstraps WebView2 and initializes your per-user Windows DPAPI key vault.',
+          'The installer automatically sets up required components and protects your local device identity.',
       },
       {
         number: '3',
@@ -75,9 +75,8 @@ export const INSTALL_GUIDES: Record<InstallOs, InstallGuide> = {
       },
       {
         number: '2',
-        title: 'Allow Display & Portal Access',
-        detail:
-          'Confirm XDG Desktop Portal / PipeWire prompts on Wayland or standard X11 permissions.',
+        title: 'Allow Display & Input Access',
+        detail: 'Confirm your desktop environment’s display and input permission prompts when asked.',
       },
       {
         number: '3',

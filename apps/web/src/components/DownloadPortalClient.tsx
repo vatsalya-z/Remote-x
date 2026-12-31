@@ -10,7 +10,6 @@ import {
   detectClientDevice,
   detectClientDeviceSync,
   getDownloadCatalog,
-  getReleasesPageUrl,
   type ClientDeviceInfo,
   type ClientOs,
   type PlatformDownload,
@@ -70,7 +69,6 @@ export function DownloadPortalClient() {
   const compact = useIsCompactViewport(768);
 
   const catalog = getDownloadCatalog();
-  const releasesUrl = getReleasesPageUrl();
   const anyPublished = catalog.some((p) => p.primaryOption.url !== null);
 
   useEffect(() => {
@@ -241,8 +239,8 @@ export function DownloadPortalClient() {
 
             <p className="rx-dl-stagger mt-4 max-w-[490px] text-[15.5px] leading-[1.6] text-rx-body">
               {recommended.subtitle} &mdash; {recommended.primaryOption.format} (
-              {recommended.primaryOption.sizeLabel}). Built natively in Rust and Tauri 2 with
-              verified SHA-256 checksums.
+              {recommended.primaryOption.sizeLabel}). Lightweight native desktop app with verified
+              SHA-256 checksums.
             </p>
 
             {deviceInfo && (isDesktopDetected || deviceInfo.isMobile) ? (
@@ -280,12 +278,10 @@ export function DownloadPortalClient() {
                 </a>
               ) : (
                 <a
-                  href={releasesUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href="#all-platforms"
                   className="rx-btn-3d inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-b from-[#2563EB] to-rx-blue px-5 py-2.5 text-[13.5px] font-semibold text-white sm:w-auto"
                 >
-                  <span>Open GitHub Releases</span>
+                  <span>View All Platforms</span>
                 </a>
               )}
 
@@ -318,13 +314,8 @@ export function DownloadPortalClient() {
               ) : null}
               <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
                 <span aria-hidden="true">&middot;</span>
-                <a
-                  href={releasesUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-rx-blue hover:underline"
-                >
-                  GitHub Releases &#8599;
+                <a href="#checksums" className="font-semibold text-rx-blue hover:underline">
+                  Official v{APP_VERSION} Release
                 </a>
               </span>
             </div>
@@ -655,18 +646,13 @@ export function DownloadPortalClient() {
                   SHA-256 Integrity Checksums (v{APP_VERSION})
                 </h2>
                 <p className="mt-1 text-[13.5px] text-rx-body">
-                  Verify downloaded installers against the published GitHub Release digests before
+                  Verify downloaded installers against the official published SHA-256 digests before
                   running.
                 </p>
               </div>
-              <a
-                href={releasesUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="whitespace-nowrap text-[12.5px] font-semibold text-rx-blue hover:underline"
-              >
-                View on GitHub Releases &rarr;
-              </a>
+              <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11.5px] font-semibold text-rx-success">
+                Official v{APP_VERSION} Digests
+              </span>
             </div>
 
             <div className="mt-6 overflow-x-auto">

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Reveal3D } from '../Reveal3D';
 import { Tilt3DCard } from '../Tilt3DCard';
 
-type UpdateCategory = 'all' | 'architecture' | 'performance' | 'releases';
+type UpdateCategory = 'all' | 'security' | 'performance' | 'releases';
 
 interface UpdatePost {
   id: string;
@@ -23,20 +23,20 @@ interface UpdatePost {
 
 const CATEGORIES: { id: UpdateCategory; label: string }[] = [
   { id: 'all', label: 'All Updates' },
-  { id: 'architecture', label: 'Architecture' },
+  { id: 'security', label: 'Security' },
   { id: 'performance', label: 'Performance' },
   { id: 'releases', label: 'Releases' },
 ];
 
 const POSTS: UpdatePost[] = [
   {
-    id: 'videotoolbox-ed25519',
+    id: 'verified-sessions',
     date: 'December 2026',
-    category: 'architecture',
-    categoryLabel: 'Architecture',
-    title: 'Validating VideoToolbox H.264 & Ed25519 SDP Binding Before Feature Freeze',
+    category: 'security',
+    categoryLabel: 'Security',
+    title: 'Verified Device Identity & End-to-End Encrypted Sessions in v0.1.0',
     summary:
-      'How empirical Phase 1 benchmarks across Apple M1 VideoToolbox, WKWebView WebGL2 shaders, and Rust WebRTC stacks shaped our production transport and security choices.',
+      'Every RemoteX connection verifies both devices cryptographically and requires explicit on-screen approval before remote viewing or control begins.',
     href: '/security',
     icon: '/images/icon-3d-shield.webp',
     iconAlt: '3D crystal security shield icon',
@@ -47,9 +47,9 @@ const POSTS: UpdatePost[] = [
     date: 'December 2026',
     category: 'releases',
     categoryLabel: 'Releases',
-    title: 'RemoteX v0.1.0 Installers Published with SHA-256 Checksums',
+    title: 'RemoteX v0.1.0 Installers Published with Universal Mac Support',
     summary:
-      'Native macOS Apple Silicon (.dmg, .zip), Windows x64 (.exe, .msi), and Linux preview (.deb, .rpm, .AppImage) packages are live on GitHub Releases with exact integrity digests.',
+      'Universal macOS (Apple Silicon & Intel, macOS 10.15+), Windows x64 (.exe, .msi), and Linux preview packages are available on the Download page with verified SHA-256 digests.',
     href: '/download#checksums',
     icon: '/images/icon-3d-folder.webp',
     iconAlt: '3D crystal file folder icon',
@@ -59,21 +59,21 @@ const POSTS: UpdatePost[] = [
     date: 'December 2026',
     category: 'performance',
     categoryLabel: 'Performance',
-    title: 'Low-Latency 1080p Pipeline: RTP FU-A Checks & AIMD Congestion Pacing',
+    title: 'Smoother HD Streaming Across Real-World Networks',
     summary:
-      'Eliminating decode glitches via strict RTP sequence-gap checks, IDR recovery signaling, adaptive bitrate pacing, and Windows Media Foundation VBV caps.',
+      'Adaptive bandwidth control and faster frame recovery deliver crisp, responsive remote control even across varying Wi-Fi and mobile connections.',
     href: '/features',
     icon: '/images/icon-3d-chip.webp',
     iconAlt: '3D performance microchip icon',
   },
   {
-    id: 'signaling-separation',
+    id: 'privacy-first-design',
     date: 'December 2026',
-    category: 'architecture',
-    categoryLabel: 'Architecture',
-    title: 'Why Our Control Plane Never Touches Screen Pixels',
+    category: 'security',
+    categoryLabel: 'Security',
+    title: 'Why RemoteX Never Stores Your Screen or Keystrokes',
     summary:
-      'Separating Redis-backed WSS signaling metadata from direct peer-to-peer WebRTC DTLS-SRTP media ensures zero server-side screen retention.',
+      'Keeping session setup isolated from encrypted direct peer-to-peer streaming ensures zero server-side screen retention or hidden recordings.',
     href: '/how-it-works',
     icon: '/images/features-rx-chip.webp',
     iconAlt: '3D layered RemoteX RX chip icon',
@@ -86,7 +86,7 @@ const ROADMAP = [
     tone: 'emerald' as const,
     title: 'v0.1.0 Desktop Core',
     items:
-      'macOS Universal (Apple Silicon & Intel, 10.15+) & Windows x64 installers, Ed25519 identity, signed DTLS-SRTP P2P.',
+      'macOS Universal (Apple Silicon & Intel, 10.15+) & Windows x64 installers, verified device identity, and encrypted P2P sessions.',
   },
   {
     status: 'Preview',

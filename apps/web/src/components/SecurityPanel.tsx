@@ -5,8 +5,8 @@ import { Reveal3D } from './Reveal3D';
 import { Tilt3DCard } from './Tilt3DCard';
 
 const SECURITY_PRINCIPLES = [
-  'Ed25519 Device Identity',
-  'End-to-End DTLS Encrypted Media',
+  'Verified Device Identity',
+  'End-to-End Encrypted Sessions',
   'Explicit Host Approval',
   'Least-Privilege Permissions',
   'Immediate Session Revocation',
@@ -49,7 +49,7 @@ export function SecurityPanel() {
                   href="/security"
                   className="mt-5 inline-flex items-center gap-2 rounded-lg border border-rx-border bg-white px-4 py-2 text-[12.5px] font-semibold text-rx-navy shadow-sm transition hover:-translate-y-0.5 hover:border-[#93C5FD] hover:text-rx-blue"
                 >
-                  <span>Explore Security Architecture</span>
+                  <span>Explore Security Overview</span>
                   <span aria-hidden="true">&rarr;</span>
                 </Link>
               </div>

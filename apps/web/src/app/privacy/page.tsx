@@ -27,27 +27,27 @@ const SECTIONS = [
   {
     id: 'summary',
     title: '1. Zero-Screen-Retention Commitment',
-    body: 'RemoteX is architected so backend servers never inspect, record, or store desktop video frames, keystrokes, clipboard text, or file transfer bytes. Remote media travels directly peer-to-peer over DTLS-SRTP whenever network conditions allow, or encrypted end-to-end through a TURN relay when firewalls block direct UDP.',
+    body: 'RemoteX is designed so backend servers never inspect, record, or store desktop video frames, keystrokes, clipboard text, or file transfer bytes. Remote sessions travel directly peer-to-peer with end-to-end encryption whenever network conditions allow, or encrypted through a protected relay when firewalls block direct connections.',
   },
   {
     id: 'data-processed',
     title: '2. Data Processed by RemoteX',
-    body: 'To operate device discovery and session setup, RemoteX processes account authentication credentials via Supabase Auth, Ed25519 device public keys (never private keys), ephemeral online presence markers in Redis, and metadata-only connection logs required for security and troubleshooting.',
+    body: 'To operate device discovery and session setup, RemoteX processes account authentication credentials, public device verification keys (never private keys), temporary online availability markers, and metadata-only connection logs required for security and troubleshooting.',
   },
   {
     id: 'local-keys',
     title: '3. Local Keys & OS Credential Vaults',
-    body: 'Private Ed25519 device keys remain exclusively inside the operating system’s native credential store (Apple Keychain, Windows DPAPI, or Linux Secret Service). RemoteX does not transmit private keys to backend APIs.',
+    body: 'Private device keys remain exclusively inside the operating system’s protected credential store. RemoteX never transmits private keys to backend servers.',
   },
   {
     id: 'os-permissions',
     title: '4. OS-Native Privacy Prompts',
-    body: 'RemoteX respects platform security boundaries including macOS TCC (Screen Recording & Accessibility), Windows UAC/UIPI, and Linux XDG Desktop Portals. You may revoke permissions or disconnect active sessions at any moment.',
+    body: 'RemoteX respects built-in macOS, Windows, and Linux system security and permission boundaries. You may revoke permissions or disconnect active sessions at any moment.',
   },
   {
     id: 'audit-logs',
-    title: '5. Audit Logs & Tenant Isolation',
-    body: 'Account and organization metadata are isolated with PostgreSQL Row-Level Security (RLS). Immutable database triggers enforce append-only audit logs recording connection metadata only — never screen images or input content.',
+    title: '5. Audit Logs & Account Isolation',
+    body: 'Account and organization metadata are strictly isolated per tenant. Tamper-resistant append-only logs record connection metadata only — never screen images or input content.',
   },
   {
     id: 'contact',

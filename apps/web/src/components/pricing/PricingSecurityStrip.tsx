@@ -53,8 +53,8 @@ export function PricingSecurityStrip() {
                   Security is never paywalled.
                 </h2>
                 <p className="mt-2 text-[13.5px] leading-relaxed text-rx-body">
-                  Starter Free receives the exact same Ed25519 device identity, signed WebRTC
-                  DTLS-SRTP media, explicit host consent, OS-native privacy boundaries, and zero
+                  Starter Free receives the exact same verified device identity, end-to-end
+                  encryption, explicit host consent, OS-native privacy boundaries, and zero
                   server screen storage as Pro and Business.
                 </p>
               </div>
@@ -64,7 +64,7 @@ export function PricingSecurityStrip() {
                   href="/security"
                   className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#DCE6F8] bg-white px-4 py-3 text-[13px] font-semibold text-rx-navy shadow-sm transition hover:-translate-y-0.5 hover:border-[#93C5FD] hover:text-rx-blue lg:w-auto"
                 >
-                  <span>Inspect Security Architecture</span>
+                  <span>Explore Security Overview</span>
                   <span aria-hidden="true">&rarr;</span>
                 </Link>
               </div>

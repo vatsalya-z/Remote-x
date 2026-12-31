@@ -106,7 +106,7 @@ export function getDownloadCatalog(): PlatformDownload[] {
         },
       ],
       notes:
-        'Single Universal binary for Apple Silicon (M1–M4) and Intel Macs running macOS 10.15+. Uses ScreenCaptureKit (12.3+) with CGDisplayStream fallback (10.15–12.2), VideoToolbox H.264, CGEventPost input, and Apple Keychain.',
+        'Single Universal app for Apple Silicon (M1–M4) and Intel Macs running macOS 10.15+. Features hardware-accelerated video streaming and respects native system privacy permissions.',
     },
     {
       os: 'windows',
@@ -139,7 +139,7 @@ export function getDownloadCatalog(): PlatformDownload[] {
         },
       ],
       notes:
-        'Includes WebView2 bootstrapper, DXGI Desktop Duplication capture, Media Foundation H.264 encoding, and Windows DPAPI credential storage. Built natively on Windows x64.',
+        'Native 64-bit desktop installer for Windows 10 and Windows 11 with hardware-accelerated video streaming and OS-protected device identity storage.',
     },
     {
       os: 'linux',
@@ -182,7 +182,7 @@ export function getDownloadCatalog(): PlatformDownload[] {
         },
       ],
       notes:
-        'Targets WebKitGTK 4.1, PipeWire + XDG Desktop Portal (Wayland), and x11rb (X11). Published as a preview build while physical Linux GPU validation continues.',
+        'Preview packages for Ubuntu, Debian, and Fedora (64-bit) published while cross-distribution desktop validation continues.',
     },
   ];
 }
@@ -247,7 +247,7 @@ function buildDeviceInfo(os: ClientOs, arch: ClientArch, isMobile: boolean): Cli
       recommendationTitle: 'Recommended for your Windows PC',
       recommendationReason: isArmWin
         ? 'Windows x64 installer runs on Windows 11 ARM via built-in x64 compatibility.'
-        : 'Native Windows 10 / 11 64-bit installer (.exe) with WebView2 bootstrapper and DXGI capture.',
+        : 'Native Windows 10 / 11 64-bit installer (.exe) with hardware-accelerated streaming.',
       cardBadgeLabel: 'Recommended for your Windows PC',
     };
   }

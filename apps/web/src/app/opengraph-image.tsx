@@ -74,7 +74,7 @@ export default function OpenGraphImage() {
           <span style={{ color: '#155EEF' }}>businesses.</span>
         </div>
         <div style={{ fontSize: 26, color: '#475467', lineHeight: 1.4 }}>
-          Windows · macOS · Linux — Built with Rust, Tauri 2, and WebRTC DTLS-SRTP.
+          Windows · macOS · Linux — Fast, Encrypted Remote Desktop &amp; Support.
         </div>
       </div>
 
@@ -88,11 +88,11 @@ export default function OpenGraphImage() {
           color: '#101828',
         }}
       >
-        <span>Ed25519 Identity</span>
+        <span>Verified Device Identity</span>
         <span style={{ color: '#94A3B8' }}>·</span>
         <span>Explicit Host Approval</span>
         <span style={{ color: '#94A3B8' }}>·</span>
-        <span>DTLS-SRTP Encrypted Media</span>
+        <span>End-to-End Encrypted</span>
       </div>
     </div>,
     { ...size },

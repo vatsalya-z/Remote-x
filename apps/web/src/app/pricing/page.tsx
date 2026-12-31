@@ -11,14 +11,14 @@ export const metadata: Metadata = {
     absolute: 'RemoteX Pricing | Free, Pro & Business Plans',
   },
   description:
-    'Compare RemoteX Starter Free, Pro Workstation, and Business Support plans with transparent USD (Stripe) and INR (Razorpay) billing and full core security on every tier.',
+    'Compare RemoteX Starter Free, Pro Workstation, and Business Support plans with transparent dual-currency USD and INR billing and full core security on every tier.',
   alternates: {
     canonical: '/pricing',
   },
   openGraph: {
     title: 'RemoteX Pricing | Free, Pro & Business Plans',
     description:
-      'Start free on up to 2 devices with Ed25519 identity and signed DTLS-SRTP media. Transparent USD & INR pricing from the live RemoteX billing catalogue.',
+      'Start free on up to 2 devices with verified device identity and end-to-end encryption. Transparent USD & INR pricing from the live RemoteX catalogue.',
     url: 'https://remotex.io/pricing',
     siteName: 'RemoteX',
     type: 'website',
@@ -59,7 +59,7 @@ export default async function PricingPage() {
         url: 'https://remotex.io/pricing',
         name: 'RemoteX Pricing | Free, Pro & Business Plans',
         description:
-          'Compare RemoteX Starter Free, Pro Workstation, and Business Support plans with transparent USD (Stripe) and INR (Razorpay) billing and full core security on every tier.',
+          'Compare RemoteX Starter Free, Pro Workstation, and Business Support plans with transparent dual-currency USD and INR billing and full core security on every tier.',
         isPartOf: { '@id': 'https://remotex.io/#website' },
         inLanguage: 'en',
       },

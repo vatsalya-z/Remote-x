@@ -4,23 +4,23 @@ import { SupportPageHero } from '../../components/support/SupportPageHero';
 
 export const metadata: Metadata = {
   title: {
-    absolute: 'RemoteX Documentation | Setup, Permissions & Architecture',
+    absolute: 'RemoteX Documentation | Setup, Permissions & Security',
   },
   description:
-    'Setup guides for macOS TCC, Windows UIPI/DPAPI, Linux Wayland/X11 preview, Coturn TURN relay hardening, and SHA-256 installer verification.',
+    'Getting started guides, platform permission setup for macOS, Windows, and Linux preview, security overview, and installer SHA-256 verification.',
   alternates: { canonical: '/docs' },
   openGraph: {
-    title: 'RemoteX Documentation | Setup, Permissions & Architecture',
+    title: 'RemoteX Documentation | Setup, Permissions & Security',
     description:
-      'OS permission onboarding, signaling architecture, Coturn relay setup, and installer verification guides for RemoteX.',
+      'Getting started, platform permissions, privacy commitments, and installer verification guides for RemoteX.',
     url: 'https://remotex.io/docs',
     siteName: 'RemoteX',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'RemoteX Documentation | Setup, Permissions & Architecture',
-    description: 'RemoteX deployment, security, and OS permission setup guides.',
+    title: 'RemoteX Documentation | Setup, Permissions & Security',
+    description: 'RemoteX onboarding, platform permissions, and installer verification guides.',
   },
 };
 
@@ -32,7 +32,7 @@ export default function DocsPage() {
         '@type': 'WebPage',
         '@id': 'https://remotex.io/docs#webpage',
         url: 'https://remotex.io/docs',
-        name: 'RemoteX Documentation | Setup, Permissions & Architecture',
+        name: 'RemoteX Documentation | Setup, Permissions & Security',
         isPartOf: { '@id': 'https://remotex.io/#website' },
         inLanguage: 'en',
       },
@@ -55,16 +55,15 @@ export default function DocsPage() {
       />
       <SupportPageHero
         eyebrow="Documentation"
-        titlePrefix="Engineering & user"
+        titlePrefix="Setup & user"
         titleHighlight="documentation."
-        description="Comprehensive architecture guides, OS permission onboarding (macOS TCC, Windows UIPI, Linux XDG Portals), Coturn relay configuration, and SHA-256 verification commands."
+        description="Everything you need to install RemoteX, allow native system permissions on macOS, Windows, and Linux, and verify downloaded installers with SHA-256 checksums."
         iconSrc="/images/icon-3d-clipboard.webp"
         iconAlt="3D frosted glass documentation clipboard"
         primaryCta={{ label: 'Download RemoteX', href: '/download' }}
         secondaryCta={{
-          label: 'Browse docs/ on GitHub ↗',
-          href: 'https://github.com/vatsalya-z/Remote-x/tree/main/docs',
-          external: true,
+          label: 'Security Overview',
+          href: '/security',
         }}
       />
       <DocsInteractiveHub />

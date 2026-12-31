@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Reveal3D } from '../Reveal3D';
 import { Tilt3DCard } from '../Tilt3DCard';
 
-type DocCategory = 'all' | 'getting-started' | 'os-permissions' | 'architecture' | 'self-hosting';
+type DocCategory = 'all' | 'getting-started' | 'os-permissions' | 'security' | 'verification';
 
 interface DocCardItem {
   id: string;
@@ -24,8 +24,8 @@ const DOC_CATEGORIES: { id: DocCategory; label: string }[] = [
   { id: 'all', label: 'All Guides' },
   { id: 'getting-started', label: 'Getting Started' },
   { id: 'os-permissions', label: 'OS Permissions' },
-  { id: 'architecture', label: 'Architecture' },
-  { id: 'self-hosting', label: 'Self-Hosting' },
+  { id: 'security', label: 'Security & Privacy' },
+  { id: 'verification', label: 'Verification' },
 ];
 
 const DOC_CARDS: DocCardItem[] = [
@@ -41,57 +41,56 @@ const DOC_CARDS: DocCardItem[] = [
     iconAlt: '3D glossy desktop monitor icon',
   },
   {
-    id: 'macos-tcc',
+    id: 'macos-permissions',
     category: 'os-permissions',
     badge: 'OS Permissions',
-    title: 'macOS TCC Permissions',
+    title: 'macOS Setup & Permissions',
     description:
-      'Configure ScreenCaptureKit Screen Recording and CGEventPost Accessibility access cleanly inside System Settings.',
+      'Allow Screen Recording and Accessibility cleanly in System Settings on Apple Silicon and Intel Macs (macOS 10.15+).',
     href: '/how-it-works',
     icon: '/images/icon-3d-shield.webp',
     iconAlt: '3D crystal security shield icon',
   },
   {
-    id: 'windows-uipi',
+    id: 'windows-setup',
     category: 'os-permissions',
     badge: 'OS Permissions',
-    title: 'Windows UIPI & DPAPI Setup',
+    title: 'Windows 10/11 Setup',
     description:
-      'How RemoteX runs DXGI Desktop Duplication, Media Foundation H.264, and per-user DPAPI credential protection on Windows 10/11.',
+      'Install the native 64-bit Windows client with automatic runtime setup and OS-protected device identity.',
     href: '/how-it-works',
     icon: '/images/icon-3d-gear.webp',
     iconAlt: '3D sapphire precision gear icon',
   },
   {
-    id: 'linux-wayland',
+    id: 'linux-preview',
     category: 'os-permissions',
     badge: 'Preview',
-    title: 'Linux Wayland & X11 Guide',
+    title: 'Linux Desktop Guide',
     description:
-      'Setting up PipeWire, XDG Desktop Portal prompts, and x11rb capture on Ubuntu, Debian, and Fedora preview builds.',
-    href: 'https://github.com/vatsalya-z/Remote-x/tree/main/docs',
-    external: true,
+      'Install preview packages for Ubuntu, Debian, and Fedora and confirm your desktop display and input prompts.',
+    href: '/download#install-guide',
     icon: '/images/icon-3d-monitors.webp',
     iconAlt: '3D dual monitors icon',
   },
   {
-    id: 'architecture',
-    category: 'architecture',
-    badge: 'Architecture',
-    title: 'Signed SDP & Signaling Model',
+    id: 'security-overview',
+    category: 'security',
+    badge: 'Security & Privacy',
+    title: 'Device Identity & Encryption',
     description:
-      'Technical breakdown of Ed25519 proof-of-possession, replay nonces, DTLS fingerprint signing, and metadata-only Redis presence.',
+      'How RemoteX verifies connected devices, enforces explicit host consent, and keeps screen content off backend servers.',
     href: '/security',
     icon: '/images/icon-3d-chip.webp',
     iconAlt: '3D performance microchip icon',
   },
   {
-    id: 'coturn',
-    category: 'self-hosting',
-    badge: 'Self-Hosting',
-    title: 'Coturn Relay & Checksum Verification',
+    id: 'checksum-verify',
+    category: 'verification',
+    badge: 'Verification',
+    title: 'Installer Checksum Verification',
     description:
-      'Deploy hardened ephemeral HMAC TURN relays with SSRF IP filtering and verify published v0.1.0 SHA-256 digests.',
+      'Verify official v0.1.0 macOS, Windows, and Linux downloads locally using published SHA-256 digests.',
     href: '/download#checksums',
     icon: '/images/features-rx-chip.webp',
     iconAlt: '3D layered RemoteX RX chip icon',
@@ -201,8 +200,8 @@ export function DocsInteractiveHub() {
                     {card.description}
                   </p>
                   <span className="mt-auto inline-flex items-center gap-1.5 pt-4 text-[12.5px] font-semibold text-rx-blue">
-                    <span>{card.external ? 'Open in GitHub docs/' : 'Read Guide'}</span>
-                    <span aria-hidden="true">{card.external ? '↗' : '→'}</span>
+                    <span>Read Guide</span>
+                    <span aria-hidden="true">→</span>
                   </span>
                 </div>
               );

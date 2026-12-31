@@ -122,8 +122,8 @@ export function ArchitectureSection3D() {
                 Built on a Modern, Secure Architecture
               </h2>
               <p className="rx-arch-copy mt-2.5 text-[13.5px] leading-relaxed text-rx-body">
-                RemoteX is powered by a native Rust engine, WebRTC transport, and platform-specific
-                integrations to deliver a responsive remote access experience.
+                RemoteX is built on a lightweight native engine, encrypted direct streaming, and
+                platform-specific integrations to deliver a responsive remote access experience.
               </p>
 
               <ul className="rx-arch-copy mt-4 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
@@ -145,7 +145,7 @@ export function ArchitectureSection3D() {
                 href="/security"
                 className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#DCE6F8] bg-white px-4 py-3 text-[13px] font-semibold text-rx-navy shadow-sm transition hover:-translate-y-0.5 hover:border-[#93C5FD] hover:text-rx-blue lg:w-auto"
               >
-                <span>View Technical Architecture</span>
+                <span>Explore Security Overview</span>
                 <span aria-hidden="true">&rarr;</span>
               </Link>
             </div>

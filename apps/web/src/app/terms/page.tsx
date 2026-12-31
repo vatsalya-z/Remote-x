@@ -32,7 +32,7 @@ const SECTIONS = [
   {
     id: 'prohibited-use',
     title: '2. Prohibited Activities',
-    body: 'Unauthorized surveillance, credential harvesting, bypassing operating system security prompts, network scanning, or abusive traffic against signaling or TURN relay infrastructure is strictly prohibited and may result in immediate device revocation and account termination.',
+    body: 'Unauthorized surveillance, credential harvesting, bypassing operating system security prompts, network scanning, or abusive traffic against RemoteX services or relay infrastructure is strictly prohibited and may result in immediate device revocation and account termination.',
   },
   {
     id: 'preview-builds',
@@ -47,7 +47,7 @@ const SECTIONS = [
   {
     id: 'enforcement',
     title: '5. Suspension & Revocation',
-    body: 'To protect users and infrastructure integrity, RemoteX reserves the right to revoke device keys, terminate relay credentials, or suspend accounts involved in confirmed abuse, SSRF probing, or unauthorized access attempts.',
+    body: 'To protect users and service integrity, RemoteX reserves the right to revoke device keys, terminate relay access, or suspend accounts involved in confirmed abuse, network probing, or unauthorized access attempts.',
   },
   {
     id: 'contact',

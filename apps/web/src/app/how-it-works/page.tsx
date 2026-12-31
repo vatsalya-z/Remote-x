@@ -12,14 +12,14 @@ export const metadata: Metadata = {
     absolute: 'How RemoteX Works | Secure Peer-to-Peer Remote Desktop',
   },
   description:
-    'Learn how RemoteX connects Windows, macOS, and Linux devices using Ed25519 device identity, explicit host approval, and encrypted peer-to-peer WebRTC DTLS-SRTP media.',
+    'Learn how RemoteX connects Windows, macOS, and Linux devices using verified device identity, explicit host approval, and encrypted peer-to-peer streaming.',
   alternates: {
     canonical: '/how-it-works',
   },
   openGraph: {
     title: 'How RemoteX Works | Secure Peer-to-Peer Remote Desktop',
     description:
-      'Step-by-step look at RemoteX Ed25519 device identity, WSS signaling separation, host consent, and encrypted WebRTC DTLS-SRTP media transport.',
+      'Step-by-step look at RemoteX verified device identity, separated session setup, explicit host consent, and encrypted direct streaming.',
     url: 'https://remotex.io/how-it-works',
     siteName: 'RemoteX',
     type: 'website',
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'How RemoteX Works | Secure Peer-to-Peer Remote Desktop',
     description:
-      'See how RemoteX separates signaling metadata from direct peer-to-peer DTLS-SRTP remote desktop media.',
+      'See how RemoteX keeps session setup separate from direct encrypted peer-to-peer remote desktop streaming.',
   },
 };
 
@@ -42,7 +42,7 @@ export default function HowItWorksPage() {
         url: 'https://remotex.io/how-it-works',
         name: 'How RemoteX Works | Secure Peer-to-Peer Remote Desktop',
         description:
-          'Learn how RemoteX connects Windows, macOS, and Linux devices using Ed25519 device identity, explicit host approval, and encrypted peer-to-peer WebRTC DTLS-SRTP media.',
+          'Learn how RemoteX connects Windows, macOS, and Linux devices using verified device identity, explicit host approval, and encrypted peer-to-peer streaming.',
         isPartOf: { '@id': 'https://remotex.io/#website' },
         inLanguage: 'en',
       },

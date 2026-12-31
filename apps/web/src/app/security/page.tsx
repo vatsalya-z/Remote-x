@@ -9,24 +9,24 @@ import { VerificationStripSection } from '../../components/security/Verification
 
 export const metadata: Metadata = {
   title: {
-    absolute: 'RemoteX Security Architecture | Ed25519 & DTLS-SRTP',
+    absolute: 'RemoteX Security | Verified Identity & Encrypted Sessions',
   },
   description:
-    'Explore RemoteX security architecture: Ed25519 device identity, signed WebRTC DTLS-SRTP handshakes, explicit host approval, hardened TURN relays, and zero screen storage.',
+    'Explore RemoteX security: verified device identity, end-to-end encrypted sessions, explicit host approval, protected relay fallback, and zero screen storage.',
   alternates: {
     canonical: '/security',
   },
   openGraph: {
-    title: 'RemoteX Security Architecture | Ed25519 & DTLS-SRTP',
+    title: 'RemoteX Security | Verified Identity & Encrypted Sessions',
     description:
-      'Hardware-backed Ed25519 device identity, signed DTLS-SRTP media, explicit host consent, hardened TURN relays, and PostgreSQL RLS isolation.',
+      'Hardware-backed device identity, end-to-end encrypted media, explicit host consent, protected relays, and strict account isolation.',
     url: 'https://remotex.io/security',
     siteName: 'RemoteX',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'RemoteX Security Architecture | Ed25519 & DTLS-SRTP',
+    title: 'RemoteX Security | Verified Identity & Encrypted Sessions',
     description: 'Five independent defense layers protecting every RemoteX remote desktop session.',
   },
 };
@@ -39,9 +39,9 @@ export default function SecurityPage() {
         '@type': 'WebPage',
         '@id': 'https://remotex.io/security#webpage',
         url: 'https://remotex.io/security',
-        name: 'RemoteX Security Architecture | Ed25519 & DTLS-SRTP',
+        name: 'RemoteX Security | Verified Identity & Encrypted Sessions',
         description:
-          'Explore RemoteX security architecture: Ed25519 device identity, signed WebRTC DTLS-SRTP handshakes, explicit host approval, hardened TURN relays, and zero screen storage.',
+          'Explore RemoteX security: verified device identity, end-to-end encrypted sessions, explicit host approval, protected relay fallback, and zero screen storage.',
         isPartOf: { '@id': 'https://remotex.io/#website' },
         inLanguage: 'en',
       },

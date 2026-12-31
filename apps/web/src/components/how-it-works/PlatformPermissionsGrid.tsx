@@ -36,8 +36,8 @@ export function PlatformPermissionsGrid() {
               Built for each operating system&rsquo;s real permission model.
             </h2>
             <p className="mt-2 text-[14.5px] leading-relaxed text-rx-body">
-              Native Rust integrations use official platform capture, encoding, input, and keystore
-              APIs rather than brittle workarounds.
+              Native platform integrations respect each operating system&rsquo;s built-in privacy
+              and permission controls without brittle workarounds.
             </p>
           </div>
         </Reveal3D>

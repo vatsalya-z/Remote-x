@@ -375,7 +375,7 @@ export function HeroSection() {
             <div className="rx-home-visual rx-hero-levitate">
               <Image
                 src="/images/hero-devices.webp"
-                alt="MacBook viewer displaying a live RemoteX DTLS-SRTP connected session linked to a Windows 11 host laptop with a dotted world map and security shield"
+                alt="MacBook viewer displaying a live encrypted RemoteX session linked to a Windows 11 host laptop with a dotted world map and security shield"
                 width={1248}
                 height={832}
                 priority
@@ -396,7 +396,7 @@ export function HeroSection() {
             >
               <div className="rx-chip-float-a flex items-center gap-2 rounded-xl border border-white/85 bg-white/85 px-3 py-2 text-[11px] font-semibold text-rx-navy shadow-[0_16px_34px_-10px_rgba(16,24,40,0.22)] backdrop-blur-md">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-rx-success shadow-[0_0_0_3px_rgba(22,163,74,0.2)]" />
-                <span>DTLS-SRTP · Direct P2P</span>
+                <span>Encrypted · Direct P2P</span>
               </div>
             </div>
 
@@ -425,7 +425,7 @@ export function HeroSection() {
                     <path d="M6 8l1.4 1.4L10.3 6.5" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </span>
-                <span>Ed25519 Verified · Host Approved</span>
+                <span>Device Verified · Host Approved</span>
               </div>
             </div>
           </div>

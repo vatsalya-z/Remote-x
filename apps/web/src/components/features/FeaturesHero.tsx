@@ -34,7 +34,7 @@ const FLOATING_TILES: FloatingTileConfig[] = [
     id: 'shield',
     src: '/images/icon-3d-shield.webp',
     alt: '3D crystal security shield with padlock',
-    label: 'Ed25519 Security',
+    label: 'Verified Security',
     className: 'left-1 top-3 sm:left-3 sm:top-6 lg:left-2 lg:top-8',
     z: 86,
     parallaxX: -20,
@@ -342,7 +342,7 @@ export function FeaturesHero() {
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-[#DBEAFE] bg-white/90 px-3.5 py-1.5 text-[11px] font-semibold text-rx-navy shadow-[0_14px_30px_-10px_rgba(21,94,239,0.3)] backdrop-blur-md">
               <span className="h-2 w-2 animate-pulse rounded-full bg-rx-success shadow-[0_0_0_3px_rgba(22,163,74,0.2)]" />
-              <span>WebRTC · DTLS-SRTP · Native Engine</span>
+              <span>Encrypted · Low-Latency · Native App</span>
             </div>
           </div>
         </div>
