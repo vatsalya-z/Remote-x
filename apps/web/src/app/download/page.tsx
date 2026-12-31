@@ -6,14 +6,14 @@ export const metadata: Metadata = {
     absolute: 'Download RemoteX v0.1.0 | macOS, Windows & Linux Installers',
   },
   description:
-    'Download verified RemoteX v0.1.0 native desktop installers for macOS Apple Silicon (.dmg, .zip), Windows x64 (.exe, .msi), and Linux preview (.deb, .rpm, .AppImage) with SHA-256 checksums.',
+    'Download verified RemoteX v0.1.0 native desktop installers for macOS Universal (Apple Silicon & Intel, macOS 10.15+), Windows x64 (.exe, .msi), and Linux preview (.deb, .rpm, .AppImage) with SHA-256 checksums.',
   alternates: {
     canonical: '/download',
   },
   openGraph: {
     title: 'Download RemoteX v0.1.0 | macOS, Windows & Linux Installers',
     description:
-      'Auto-detected native installers for macOS Apple Silicon, Windows 10/11 x64, and Linux preview with verified SHA-256 checksums.',
+      'Auto-detected native installers for macOS Universal (Apple Silicon & Intel), Windows 10/11 x64, and Linux preview with verified SHA-256 checksums.',
     url: 'https://remotex.io/download',
     siteName: 'RemoteX',
     type: 'website',
@@ -35,7 +35,7 @@ export default function DownloadPage() {
         url: 'https://remotex.io/download',
         name: 'Download RemoteX v0.1.0 | macOS, Windows & Linux Installers',
         description:
-          'Download verified RemoteX v0.1.0 native desktop installers for macOS Apple Silicon (.dmg, .zip), Windows x64 (.exe, .msi), and Linux preview (.deb, .rpm, .AppImage) with SHA-256 checksums.',
+          'Download verified RemoteX v0.1.0 native desktop installers for macOS Universal (Apple Silicon & Intel, macOS 10.15+), Windows x64 (.exe, .msi), and Linux preview (.deb, .rpm, .AppImage) with SHA-256 checksums.',
         isPartOf: { '@id': 'https://remotex.io/#website' },
         inLanguage: 'en',
       },
@@ -62,7 +62,8 @@ export default function DownloadPage() {
         '@id': 'https://remotex.io/download#software',
         name: 'RemoteX',
         applicationCategory: 'UtilitiesApplication',
-        operatingSystem: 'macOS 13+ (Apple Silicon), Windows 10/11 (x64), Linux (x86_64 preview)',
+        operatingSystem:
+          'macOS 10.15+ (Universal Apple Silicon & Intel), Windows 10/11 (x64), Linux (x86_64 preview)',
         softwareVersion: '0.1.0',
         downloadUrl: 'https://github.com/vatsalya-z/Remote-x/releases/tag/v0.1.0',
         publisher: { '@id': 'https://remotex.io/#organization' },

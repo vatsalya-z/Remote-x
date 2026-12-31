@@ -12,7 +12,7 @@ export const HOMEPAGE_FAQS: FAQItem[] = [
   {
     question: 'Which operating systems does RemoteX support?',
     answer:
-      'RemoteX v0.1.0 provides desktop installers for macOS 13+ (Apple Silicon arm64) and Windows 10/11 (x64), along with Linux preview packages (.deb, .rpm, and AppImage) for Ubuntu, Debian, and Fedora on x86_64.',
+      'RemoteX v0.1.0 provides desktop installers for macOS 10.15+ (Universal Apple Silicon & Intel), Windows 10/11 (x64), along with Linux preview packages (.deb, .rpm, and AppImage) for Ubuntu, Debian, and Fedora on x86_64.',
   },
   {
     question: 'How does RemoteX establish a connection?',

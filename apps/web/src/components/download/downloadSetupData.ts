@@ -12,19 +12,20 @@ export const INSTALL_GUIDES: Record<InstallOs, InstallGuide> = {
   macos: {
     os: 'macos',
     label: 'macOS',
-    verifyLabel: 'Verify DMG checksum (Terminal)',
-    verifyCommand: 'shasum -a 256 RemoteX_0.1.0_aarch64.dmg',
+    verifyLabel: 'Verify Universal DMG checksum (Terminal)',
+    verifyCommand: 'shasum -a 256 RemoteX-macOS-Universal.dmg',
     steps: [
       {
         number: '1',
         title: 'Install to Applications',
-        detail: 'Open RemoteX_0.1.0_aarch64.dmg and drag RemoteX.app into /Applications.',
+        detail:
+          'Open RemoteX-macOS-Universal.dmg (works on Apple Silicon & Intel, macOS 10.15+) and drag RemoteX.app into /Applications.',
       },
       {
         number: '2',
         title: 'Grant Native Permissions',
         detail:
-          'Allow Screen Recording and Accessibility in System Settings when macOS prompts you.',
+          'Allow Screen Recording and Accessibility in System Settings (or System Preferences on older macOS) when prompted.',
       },
       {
         number: '3',

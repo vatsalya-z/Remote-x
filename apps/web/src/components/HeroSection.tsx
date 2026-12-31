@@ -5,7 +5,13 @@ import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { detectClientOs, getDownloadCatalog, type ClientOs } from '../lib/downloads';
+import {
+  detectClientDevice,
+  detectClientDeviceSync,
+  getDownloadCatalog,
+  type ClientDeviceInfo,
+  type ClientOs,
+} from '../lib/downloads';
 import { DownloadIcon } from './BrandMark';
 import {
   CanvasErrorBoundary,
@@ -79,6 +85,7 @@ const TRUST_INDICATORS = [
 
 export function HeroSection() {
   const [clientOs, setClientOs] = useState<ClientOs>('macos');
+  const [deviceInfo, setDeviceInfo] = useState<ClientDeviceInfo | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pointerRef = useRef({ x: 0, y: 0 });
@@ -91,10 +98,19 @@ export function HeroSection() {
   const catalog = getDownloadCatalog();
 
   useEffect(() => {
-    const detected = detectClientOs();
-    if (detected !== 'unknown') {
-      setClientOs(detected);
-    }
+    let active = true;
+    const apply = (info: ClientDeviceInfo) => {
+      if (!active) return;
+      setDeviceInfo(info);
+      if (!info.isMobile && info.os !== 'unknown') {
+        setClientOs(info.os);
+      }
+    };
+    apply(detectClientDeviceSync());
+    void detectClientDevice().then(apply);
+    return () => {
+      active = false;
+    };
   }, []);
 
   // GSAP staggered hero entrance
@@ -190,11 +206,16 @@ export function HeroSection() {
     catalog[0]!;
 
   const primaryLabel =
-    primaryPlatform.availability === 'preview'
-      ? `Download for ${primaryPlatform.name} (Preview)`
-      : `Download for ${primaryPlatform.name}`;
+    primaryPlatform.os === 'macos'
+      ? 'Download for macOS (Universal)'
+      : primaryPlatform.os === 'windows'
+        ? 'Download for Windows (.exe)'
+        : primaryPlatform.availability === 'preview'
+          ? `Download for ${primaryPlatform.name} (Preview)`
+          : `Download for ${primaryPlatform.name}`;
 
   const primaryHref = primaryPlatform.primaryOption.url ?? '/download';
+  const isDesktopDetected = Boolean(deviceInfo && !deviceInfo.isMobile && deviceInfo.os !== 'unknown');
 
   return (
     <section ref={sectionRef} className="relative overflow-x-clip bg-white">
@@ -243,15 +264,15 @@ export function HeroSection() {
             <a
               href={primaryHref}
               download
-              className="rx-btn-3d inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-[#2563EB] to-rx-blue px-5 py-2.5 text-[13.5px] font-semibold text-white hover:from-[#1D4ED8] hover:to-[#1D4ED8] sm:w-auto"
+              className="rx-btn-3d inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-gradient-to-b from-[#2563EB] to-rx-blue px-4 py-2.5 text-[13px] font-semibold text-white hover:from-[#1D4ED8] hover:to-[#1D4ED8] sm:w-auto"
             >
-              <DownloadIcon className="h-4 w-4" />
+              <DownloadIcon className="h-4 w-4 shrink-0" />
               <span>{primaryLabel}</span>
             </a>
 
             <Link
               href="#how-it-works"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-rx-border bg-white/95 px-5 py-2.5 text-[13.5px] font-semibold text-rx-navy shadow-[0_4px_12px_-6px_rgba(16,24,40,0.12)] transition hover:-translate-y-0.5 hover:border-[#93C5FD] hover:bg-rx-blue-light sm:w-auto"
+              className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-rx-border bg-white/95 px-4 py-2.5 text-[13px] font-semibold text-rx-navy shadow-[0_4px_12px_-6px_rgba(16,24,40,0.12)] transition hover:-translate-y-0.5 hover:border-[#93C5FD] hover:bg-rx-blue-light sm:w-auto"
             >
               <svg
                 viewBox="0 0 20 20"
@@ -267,6 +288,35 @@ export function HeroSection() {
               <span>See How It Works</span>
             </Link>
           </div>
+
+          {deviceInfo && (isDesktopDetected || deviceInfo.isMobile) ? (
+            <p className="rx-home-stagger mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-rx-muted">
+              {deviceInfo.isMobile ? (
+                <span>
+                  Mobile browser detected &middot; Open on Mac, Windows, or Linux to install.
+                </span>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-rx-navy">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rx-success" aria-hidden="true" />
+                    Detected {deviceInfo.deviceLabel}
+                  </span>
+                  <span aria-hidden="true">&middot;</span>
+                  <span>
+                    {deviceInfo.os === 'macos'
+                      ? 'Apple Silicon & Intel, macOS 10.15+'
+                      : deviceInfo.os === 'windows'
+                        ? 'Native Windows 10/11 installer'
+                        : 'Ubuntu, Debian & Fedora preview'}
+                  </span>
+                  <span aria-hidden="true">&middot;</span>
+                  <Link href="/download" className="font-semibold text-rx-blue hover:underline">
+                    Other platforms &rarr;
+                  </Link>
+                </>
+              )}
+            </p>
+          ) : null}
 
           <div className="rx-home-stagger mt-7 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
             {TRUST_INDICATORS.map((item) => (

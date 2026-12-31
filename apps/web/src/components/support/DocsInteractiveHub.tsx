@@ -101,8 +101,8 @@ const DOC_CARDS: DocCardItem[] = [
 const CLI_SNIPPETS = [
   {
     id: 'mac-sha',
-    label: 'macOS — Verify DMG SHA-256',
-    command: 'shasum -a 256 RemoteX_0.1.0_aarch64.dmg',
+    label: 'macOS — Verify Universal DMG SHA-256',
+    command: 'shasum -a 256 RemoteX-macOS-Universal.dmg',
   },
   {
     id: 'win-sha',

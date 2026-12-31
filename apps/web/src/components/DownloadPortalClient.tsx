@@ -7,9 +7,11 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import {
   APP_VERSION,
-  detectClientOs,
+  detectClientDevice,
+  detectClientDeviceSync,
   getDownloadCatalog,
   getReleasesPageUrl,
+  type ClientDeviceInfo,
   type ClientOs,
   type PlatformDownload,
 } from '../lib/downloads';
@@ -52,7 +54,7 @@ const GUIDE_ORDER: InstallOs[] = ['macos', 'windows', 'linux'];
 
 export function DownloadPortalClient() {
   const [clientOs, setClientOs] = useState<ClientOs>('macos');
-  const [detectedOnce, setDetectedOnce] = useState(false);
+  const [deviceInfo, setDeviceInfo] = useState<ClientDeviceInfo | null>(null);
   const [guideOs, setGuideOs] = useState<InstallOs>('macos');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -72,12 +74,20 @@ export function DownloadPortalClient() {
   const anyPublished = catalog.some((p) => p.primaryOption.url !== null);
 
   useEffect(() => {
-    const detected = detectClientOs();
-    if (detected !== 'unknown') {
-      setClientOs(detected);
-      setGuideOs(detected);
-      setDetectedOnce(true);
-    }
+    let active = true;
+    const apply = (info: ClientDeviceInfo) => {
+      if (!active) return;
+      setDeviceInfo(info);
+      if (!info.isMobile && info.os !== 'unknown') {
+        setClientOs(info.os);
+        setGuideOs(info.os);
+      }
+    };
+    apply(detectClientDeviceSync());
+    void detectClientDevice().then(apply);
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -177,6 +187,10 @@ export function DownloadPortalClient() {
 
   const recommended =
     catalog.find((p) => p.os === clientOs) ?? catalog.find((p) => p.os === 'macos') ?? catalog[0]!;
+  const isDesktopDetected = Boolean(deviceInfo && !deviceInfo.isMobile && deviceInfo.os !== 'unknown');
+  const orderedCatalog = isDesktopDetected
+    ? [...catalog].sort((a, b) => (a.os === clientOs ? -1 : b.os === clientOs ? 1 : 0))
+    : catalog;
   const activeGuide = INSTALL_GUIDES[guideOs];
   const recommendedSecondary = recommended.secondaryOptions[0];
 
@@ -211,7 +225,12 @@ export function DownloadPortalClient() {
                 aria-hidden="true"
               />
               <span>
-                Release v{APP_VERSION} &middot; {detectedOnce ? 'Detected OS' : 'Cross-Platform'}
+                Release v{APP_VERSION} &middot;{' '}
+                {deviceInfo?.isMobile
+                  ? 'Mobile Browser Detected'
+                  : isDesktopDetected && deviceInfo
+                    ? `Detected: ${deviceInfo.deviceLabel}`
+                    : 'Cross-Platform'}
               </span>
             </span>
 
@@ -225,6 +244,29 @@ export function DownloadPortalClient() {
               {recommended.primaryOption.sizeLabel}). Built natively in Rust and Tauri 2 with
               verified SHA-256 checksums.
             </p>
+
+            {deviceInfo && (isDesktopDetected || deviceInfo.isMobile) ? (
+              <div
+                className={`rx-dl-stagger mt-4 flex max-w-[500px] items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-[12.5px] leading-snug ${
+                  deviceInfo.isMobile
+                    ? 'border-amber-200 bg-amber-50/90 text-amber-900'
+                    : 'border-emerald-200/90 bg-emerald-50/80 text-emerald-950'
+                }`}
+              >
+                <span
+                  className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${
+                    deviceInfo.isMobile ? 'bg-amber-600' : 'bg-rx-success'
+                  }`}
+                  aria-hidden="true"
+                >
+                  {deviceInfo.isMobile ? 'i' : '✓'}
+                </span>
+                <span>
+                  <strong className="font-semibold">{deviceInfo.recommendationTitle}:</strong>{' '}
+                  {deviceInfo.recommendationReason}
+                </span>
+              </div>
+            ) : null}
 
             <div className="rx-dl-stagger mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
               {recommended.primaryOption.url ? (
@@ -256,12 +298,14 @@ export function DownloadPortalClient() {
               </a>
             </div>
 
-            <div className="rx-dl-stagger mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-rx-muted">
+            <div className="rx-dl-stagger mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12px] text-rx-muted">
               <span className="font-mono text-rx-body">{recommended.primaryOption.fileName}</span>
-              <span aria-hidden="true">&middot;</span>
-              <span>{recommended.architecture}</span>
+              <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
+                <span aria-hidden="true">&middot;</span>
+                <span>{recommended.architecture}</span>
+              </span>
               {recommendedSecondary?.url ? (
-                <>
+                <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
                   <span aria-hidden="true">&middot;</span>
                   <a
                     href={recommendedSecondary.url}
@@ -270,17 +314,19 @@ export function DownloadPortalClient() {
                   >
                     or {recommendedSecondary.shortLabel}
                   </a>
-                </>
+                </span>
               ) : null}
-              <span aria-hidden="true">&middot;</span>
-              <a
-                href={releasesUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-rx-blue hover:underline"
-              >
-                GitHub Releases &#8599;
-              </a>
+              <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
+                <span aria-hidden="true">&middot;</span>
+                <a
+                  href={releasesUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-rx-blue hover:underline"
+                >
+                  GitHub Releases &#8599;
+                </a>
+              </span>
             </div>
           </div>
 
@@ -398,8 +444,8 @@ export function DownloadPortalClient() {
           </Reveal3D>
 
           <div className="mt-9 grid items-stretch gap-6 md:grid-cols-3">
-            {catalog.map((platform, idx) => {
-              const isDetected = detectedOnce && clientOs === platform.os;
+            {orderedCatalog.map((platform, idx) => {
+              const isDetected = isDesktopDetected && clientOs === platform.os;
               return (
                 <Reveal3D key={platform.os} delayMs={idx * 90} className="h-full">
                   <Tilt3DCard
@@ -438,7 +484,7 @@ export function DownloadPortalClient() {
                         </span>
                         {isDetected ? (
                           <span className="inline-flex rounded-full bg-rx-blue px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
-                            Your OS
+                            {deviceInfo?.cardBadgeLabel || 'Recommended'}
                           </span>
                         ) : null}
                       </div>

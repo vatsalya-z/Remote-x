@@ -36,12 +36,14 @@ const STATUS_LABELS: Record<PlatformAvailability, string> = {
 interface PlatformDownloadCardProps {
   platform: PlatformDownload;
   isRecommended: boolean;
+  recommendedLabel?: string;
   appVersion: string;
 }
 
 export function PlatformDownloadCard({
   platform,
   isRecommended,
+  recommendedLabel = 'Recommended',
   appVersion,
 }: PlatformDownloadCardProps) {
   const isLinux = platform.os === 'linux';
@@ -98,7 +100,7 @@ export function PlatformDownloadCard({
           </span>
           {isRecommended ? (
             <span className="inline-flex items-center rounded-md bg-rx-blue px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
-              Recommended
+              {recommendedLabel}
             </span>
           ) : null}
         </div>

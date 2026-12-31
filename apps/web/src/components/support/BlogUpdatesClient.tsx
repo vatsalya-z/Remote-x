@@ -85,7 +85,8 @@ const ROADMAP = [
     status: 'Available',
     tone: 'emerald' as const,
     title: 'v0.1.0 Desktop Core',
-    items: 'macOS arm64 & Windows x64 installers, Ed25519 identity, signed DTLS-SRTP P2P.',
+    items:
+      'macOS Universal (Apple Silicon & Intel, 10.15+) & Windows x64 installers, Ed25519 identity, signed DTLS-SRTP P2P.',
   },
   {
     status: 'Preview',

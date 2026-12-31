@@ -1,6 +1,18 @@
 export type ClientOs = 'windows' | 'macos' | 'linux' | 'unknown';
 
+export type ClientArch = 'arm64' | 'x86_64' | 'unknown';
+
 export type PlatformAvailability = 'available' | 'preview' | 'pending' | 'coming_soon';
+
+export interface ClientDeviceInfo {
+  os: ClientOs;
+  arch: ClientArch;
+  isMobile: boolean;
+  deviceLabel: string;
+  recommendationTitle: string;
+  recommendationReason: string;
+  cardBadgeLabel: string;
+}
 
 export interface DownloadOption {
   id: string;
@@ -56,8 +68,8 @@ export function getDownloadCatalog(): PlatformDownload[] {
 
   const winExeName = `RemoteX_${v}_x64-setup.exe`;
   const winMsiName = `RemoteX_${v}_x64_en-US.msi`;
-  const macDmgName = `RemoteX_${v}_aarch64.dmg`;
-  const macZipName = 'RemoteX-macOS-arm64.zip';
+  const macDmgName = 'RemoteX-macOS-Universal.dmg';
+  const macZipName = 'RemoteX-macOS-Universal.zip';
   const linuxDebName = `RemoteX_${v}_amd64.deb`;
   const linuxRpmName = `RemoteX-${v}-1.x86_64.rpm`;
   const linuxAppImageName = `RemoteX_${v}_amd64.AppImage`;
@@ -66,35 +78,35 @@ export function getDownloadCatalog(): PlatformDownload[] {
     {
       os: 'macos',
       name: 'macOS',
-      subtitle: 'macOS 13+ (Apple Silicon)',
-      architecture: 'arm64',
+      subtitle: 'macOS 10.15+ (Apple Silicon & Intel)',
+      architecture: 'arm64 + x86_64',
       availability: 'available',
       badge: 'Available',
       badgeTone: 'ok',
       primaryOption: {
         id: 'macos-dmg',
-        label: 'Download for macOS (.dmg)',
+        label: 'Download for macOS (Universal .dmg)',
         shortLabel: 'Download .dmg',
-        format: 'DMG Disk Image (.dmg)',
+        format: 'Universal DMG (.dmg)',
         fileName: macDmgName,
-        sizeLabel: '12.1 MB',
-        sha256: '289a9de787b75a387a182ad30c5b597da4dcf8f8816a7ec878b49af48710bd56',
+        sizeLabel: '21.0 MB',
+        sha256: '3411d8292b9724c2f4000230a4a2fbb96cdf880117b0ce2eec7b29c6b579a929',
         url: resolveUrl(process.env.NEXT_PUBLIC_MACOS_DOWNLOAD_URL, base, macDmgName),
       },
       secondaryOptions: [
         {
           id: 'macos-zip',
-          label: 'Portable App Archive (.zip)',
+          label: 'Portable Universal Archive (.zip)',
           shortLabel: 'Portable .zip',
           format: 'ZIP (.app bundle)',
           fileName: macZipName,
-          sizeLabel: '12.1 MB',
-          sha256: '1b3dcddf3a0e67f6a3970c16d0142ac51cf431b3483c6aae0543523ce40f4c63',
+          sizeLabel: '18.2 MB',
+          sha256: 'fde4dd2f761c111ea1a83816f5fb37e2b84266a0cc7518df7c76bde8f386f761',
           url: resolveUrl(process.env.NEXT_PUBLIC_MACOS_ZIP_URL, base, macZipName),
         },
       ],
       notes:
-        'Uses native ScreenCaptureKit, VideoToolbox HW H.264, CGEventPost input, and Apple Keychain. Move RemoteX.app to /Applications and allow Screen Recording + Accessibility in System Settings.',
+        'Single Universal binary for Apple Silicon (M1–M4) and Intel Macs running macOS 10.15+. Uses ScreenCaptureKit (12.3+) with CGDisplayStream fallback (10.15–12.2), VideoToolbox H.264, CGEventPost input, and Apple Keychain.',
     },
     {
       os: 'windows',
@@ -111,7 +123,7 @@ export function getDownloadCatalog(): PlatformDownload[] {
         format: 'NSIS Installer (.exe)',
         fileName: winExeName,
         sizeLabel: '9.8 MB',
-        sha256: 'f481680b5e7dd0a828eb8593acadba1b1fd4244077bb6fe43052c711340a9f4e',
+        sha256: '5c7a92ff8bf481d3a155cce8fb28f50ad0d00ca77e15be32a05b3ea41ea93bdd',
         url: resolveUrl(process.env.NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL, base, winExeName),
       },
       secondaryOptions: [
@@ -121,8 +133,8 @@ export function getDownloadCatalog(): PlatformDownload[] {
           shortLabel: 'Download .msi',
           format: 'MSI (.msi)',
           fileName: winMsiName,
-          sizeLabel: '13.6 MB',
-          sha256: '03c246feadb93caa9a8a60c07fe639ad0d14b0280e1df13cf07aaef462ea3647',
+          sizeLabel: '13.5 MB',
+          sha256: 'e0ecfa842e6667495304cccb0325485ea0a24ea42f87eb0bbbf11a1d4108d4e8',
           url: resolveUrl(process.env.NEXT_PUBLIC_WINDOWS_MSI_URL, base, winMsiName),
         },
       ],
@@ -175,9 +187,146 @@ export function getDownloadCatalog(): PlatformDownload[] {
   ];
 }
 
+interface NavigatorWithUAData extends Navigator {
+  userAgentData?: {
+    platform?: string;
+    mobile?: boolean;
+    getHighEntropyValues?: (hints: string[]) => Promise<{
+      architecture?: string;
+      bitness?: string;
+      platform?: string;
+    }>;
+  };
+}
+
+function buildDeviceInfo(os: ClientOs, arch: ClientArch, isMobile: boolean): ClientDeviceInfo {
+  if (isMobile) {
+    return {
+      os,
+      arch,
+      isMobile: true,
+      deviceLabel: 'Mobile Browser',
+      recommendationTitle: 'Desktop installer required',
+      recommendationReason:
+        'You are browsing on a mobile device. Open this page on your Mac, Windows, or Linux computer to install RemoteX.',
+      cardBadgeLabel: 'Desktop Only',
+    };
+  }
+
+  if (os === 'macos') {
+    const chipLabel =
+      arch === 'arm64'
+        ? 'macOS (Apple Silicon)'
+        : arch === 'x86_64'
+          ? 'macOS (Intel)'
+          : 'macOS';
+    const recommendationReason =
+      arch === 'arm64'
+        ? 'Universal installer runs natively on your Apple Silicon Mac (and Intel Macs on macOS 10.15+).'
+        : arch === 'x86_64'
+          ? 'Universal installer runs natively on your Intel Mac (macOS 10.15+ Catalina through latest macOS).'
+          : 'Universal installer works natively on every Apple Silicon and Intel Mac (macOS 10.15+).';
+    return {
+      os: 'macos',
+      arch,
+      isMobile: false,
+      deviceLabel: chipLabel,
+      recommendationTitle: 'Recommended for your Mac',
+      recommendationReason,
+      cardBadgeLabel: 'Recommended for your Mac',
+    };
+  }
+
+  if (os === 'windows') {
+    const isArmWin = arch === 'arm64';
+    return {
+      os: 'windows',
+      arch,
+      isMobile: false,
+      deviceLabel: isArmWin ? 'Windows (ARM64)' : 'Windows (x64)',
+      recommendationTitle: 'Recommended for your Windows PC',
+      recommendationReason: isArmWin
+        ? 'Windows x64 installer runs on Windows 11 ARM via built-in x64 compatibility.'
+        : 'Native Windows 10 / 11 64-bit installer (.exe) with WebView2 bootstrapper and DXGI capture.',
+      cardBadgeLabel: 'Recommended for your Windows PC',
+    };
+  }
+
+  if (os === 'linux') {
+    return {
+      os: 'linux',
+      arch,
+      isMobile: false,
+      deviceLabel: arch === 'arm64' ? 'Linux (ARM64)' : 'Linux (x64)',
+      recommendationTitle: 'Recommended for your Linux PC',
+      recommendationReason:
+        'Preview Linux packages (.deb, .rpm, .AppImage) for x86_64 Ubuntu, Debian, and Fedora.',
+      cardBadgeLabel: 'Recommended for your Linux PC',
+    };
+  }
+
+  return {
+    os: 'unknown',
+    arch: 'unknown',
+    isMobile: false,
+    deviceLabel: 'Desktop',
+    recommendationTitle: 'Choose your platform',
+    recommendationReason:
+      'Pick the native installer for your Mac (Apple Silicon & Intel), Windows 10/11 PC, or Linux desktop.',
+    cardBadgeLabel: 'Recommended',
+  };
+}
+
+function detectArchFromWebGL(): ClientArch {
+  if (typeof document === 'undefined') return 'unknown';
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    if (!gl || !('getExtension' in gl)) return 'unknown';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!ext) return 'unknown';
+    const renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '').toLowerCase();
+    if (renderer.includes('apple m') || renderer === 'apple gpu' || renderer.includes('apple gpu')) {
+      return 'arm64';
+    }
+    if (renderer.includes('intel') || renderer.includes('amd') || renderer.includes('radeon')) {
+      return 'x86_64';
+    }
+  } catch {
+    // Ignore blocked WebGL probing.
+  }
+  return 'unknown';
+}
+
+function detectIsMobile(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const uaData = (navigator as NavigatorWithUAData).userAgentData;
+  if (uaData?.mobile) return true;
+  const ua = (navigator.userAgent || '').toLowerCase();
+  const isIpadDesktopUa =
+    navigator.platform === 'MacIntel' && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1;
+  return isIpadDesktopUa || /android|iphone|ipad|ipod|windows phone|mobile/.test(ua);
+}
+
+function detectArchSync(os: ClientOs): ClientArch {
+  if (typeof navigator === 'undefined') return 'unknown';
+  const ua = (navigator.userAgent || '').toLowerCase();
+  if (os === 'macos') {
+    const glArch = detectArchFromWebGL();
+    if (glArch !== 'unknown') return glArch;
+    if (ua.includes('arm64') || ua.includes('apple silicon')) return 'arm64';
+    return 'unknown';
+  }
+  if (ua.includes('arm64') || ua.includes('aarch64')) return 'arm64';
+  if (ua.includes('win64') || ua.includes('x64') || ua.includes('wow64') || ua.includes('x86_64') || ua.includes('amd64')) {
+    return 'x86_64';
+  }
+  return 'unknown';
+}
+
 export function detectClientOs(): ClientOs {
   if (typeof navigator === 'undefined') return 'unknown';
-  const uaData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
+  const uaData = (navigator as NavigatorWithUAData).userAgentData;
   const platform = (uaData?.platform || navigator.platform || '').toLowerCase();
   const ua = (navigator.userAgent || '').toLowerCase();
 
@@ -185,4 +334,37 @@ export function detectClientOs(): ClientOs {
   if (platform.includes('mac') || ua.includes('macintosh') || ua.includes('mac os')) return 'macos';
   if (platform.includes('linux') || ua.includes('linux') || ua.includes('x11')) return 'linux';
   return 'unknown';
+}
+
+export function detectClientDeviceSync(): ClientDeviceInfo {
+  const isMobile = detectIsMobile();
+  const os = isMobile ? 'unknown' : detectClientOs();
+  const arch = isMobile ? 'unknown' : detectArchSync(os);
+  return buildDeviceInfo(os, arch, isMobile);
+}
+
+export async function detectClientDevice(): Promise<ClientDeviceInfo> {
+  const syncInfo = detectClientDeviceSync();
+  if (syncInfo.isMobile || typeof navigator === 'undefined') {
+    return syncInfo;
+  }
+
+  const uaData = (navigator as NavigatorWithUAData).userAgentData;
+  if (!uaData?.getHighEntropyValues) {
+    return syncInfo;
+  }
+
+  try {
+    const hints = await uaData.getHighEntropyValues(['architecture', 'bitness']);
+    const rawArch = (hints.architecture || '').toLowerCase();
+    let refinedArch: ClientArch = syncInfo.arch;
+    if (rawArch.includes('arm')) {
+      refinedArch = 'arm64';
+    } else if (rawArch.includes('x86')) {
+      refinedArch = 'x86_64';
+    }
+    return buildDeviceInfo(syncInfo.os, refinedArch, false);
+  } catch {
+    return syncInfo;
+  }
 }
