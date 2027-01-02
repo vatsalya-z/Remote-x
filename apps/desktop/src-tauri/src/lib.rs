@@ -405,6 +405,11 @@ pub mod commands {
     }
 
     #[tauri::command]
+    pub fn relaunch_app(app: tauri::AppHandle) {
+        app.restart();
+    }
+
+    #[tauri::command]
     pub async fn register_and_connect_signaling(
         state: State<'_, Arc<NativeRuntimeState>>,
         api_base_url: String,
@@ -729,6 +734,7 @@ pub fn run() {
             commands::request_screen_recording_permission,
             commands::request_accessibility_permission,
             commands::open_permission_settings,
+            commands::relaunch_app,
             commands::register_device_with_control_plane,
             commands::register_and_connect_signaling,
             commands::list_account_devices,

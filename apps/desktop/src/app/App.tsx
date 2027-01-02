@@ -24,6 +24,7 @@ import {
   isTauriRuntime,
   loadAuthRefreshToken,
   openPermissionSettings,
+  relaunchDesktopApp,
   requestAccessibilityPermission,
   requestScreenRecordingPermission,
   respondConnectionRequestNative,
@@ -42,14 +43,14 @@ function DesktopShell() {
   const [globalSnapshot, setGlobalSnapshot] = useState<SessionRuntimeSnapshotDto | null>(null);
   const [globalBusy, setGlobalBusy] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
-  const [permModalSnoozed, setPermModalSnoozed] = useState<boolean>(() => {
+  const [permBannerDismissed, setPermBannerDismissed] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem('remotex.permissions.snoozed') === '1';
+      return sessionStorage.getItem('remotex.permissions.bannerDismissed') === '1';
     } catch {
       return false;
     }
   });
-  const [permModalForcedOpen, setPermModalForcedOpen] = useState(false);
+  const [permModalOpen, setPermModalOpen] = useState(false);
   const {
     route,
     setRoute,
@@ -187,20 +188,24 @@ function DesktopShell() {
 
   const requiredPermissions = systemInfo?.platformCapabilities.permissionsRequired ?? [];
   const pendingPermissions = requiredPermissions.filter((p) => p.granted === false);
-  const shouldAutoOpenPermModal =
+  const grantedPermCount = requiredPermissions.filter((p) => p.granted === true).length;
+  const showPermBanner =
     nativeActive &&
     !loading &&
     systemInfo?.runtimeMode === 'tauri' &&
     pendingPermissions.length > 0 &&
-    !permModalSnoozed;
-  const showPermModal =
-    (shouldAutoOpenPermModal || permModalForcedOpen) && requiredPermissions.length > 0;
+    !permBannerDismissed &&
+    !permModalOpen;
+  const showPermModal = permModalOpen && requiredPermissions.length > 0;
 
   const handleDismissPermModal = useCallback(() => {
-    setPermModalForcedOpen(false);
-    setPermModalSnoozed(true);
+    setPermModalOpen(false);
+  }, []);
+
+  const handleDismissPermBanner = useCallback(() => {
+    setPermBannerDismissed(true);
     try {
-      sessionStorage.setItem('remotex.permissions.snoozed', '1');
+      sessionStorage.setItem('remotex.permissions.bannerDismissed', '1');
     } catch {
       // Ignore sessionStorage restrictions.
     }
@@ -285,36 +290,33 @@ function DesktopShell() {
         <main className="main-area">
           {globalError ? <NoticeBanner tone="err">{globalError}</NoticeBanner> : null}
 
-          {nativeActive &&
-          !showPermModal &&
-          permModalSnoozed &&
-          pendingPermissions.length > 0 ? (
-            <NoticeBanner tone="warn">
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <span>
-                  <strong>
-                    {pendingPermissions.length} OS permission
-                    {pendingPermissions.length > 1 ? 's' : ''} needed
-                  </strong>{' '}
-                  for full remote viewing &amp; control.
-                </span>
+          {showPermBanner ? (
+            <div className="rx-perm-strip" role="status">
+              <div className="rx-perm-strip-copy">
+                <strong>
+                  Allow incoming access on this Mac ({grantedPermCount}/
+                  {requiredPermissions.length} ready)
+                </strong>
+                <span>You can already connect out to other devices right now.</span>
+              </div>
+              <div className="rx-perm-strip-actions">
                 <button
                   type="button"
-                  className="btn btn-primary"
-                  onClick={() => setPermModalForcedOpen(true)}
+                  className="btn btn-primary rx-perm-strip-cta"
+                  onClick={() => setPermModalOpen(true)}
                 >
-                  Complete Setup
+                  Enable Access
+                </button>
+                <button
+                  type="button"
+                  className="rx-perm-strip-dismiss"
+                  aria-label="Dismiss permission banner"
+                  onClick={handleDismissPermBanner}
+                >
+                  &times;
                 </button>
               </div>
-            </NoticeBanner>
+            </div>
           ) : null}
 
           {showGlobalSessionBar && globalSnapshot ? (
@@ -424,6 +426,7 @@ function DesktopShell() {
                   onRevokeIdentity={() => void revokeIdentity()}
                   onReprovisionIdentity={() => void reprovisionIdentity()}
                   onConnectDevice={openConnectWithId}
+                  onOpenPermissionSetup={() => setPermModalOpen(true)}
                 />
               ) : null}
               {route === 'connect' ? (
@@ -483,6 +486,7 @@ function DesktopShell() {
           onAllowPermission={handleAllowPermission}
           onOpenSettings={openPermissionSettings}
           onRefresh={refreshSystemInfoSilently}
+          onRelaunch={relaunchDesktopApp}
           onDismiss={handleDismissPermModal}
         />
       ) : null}

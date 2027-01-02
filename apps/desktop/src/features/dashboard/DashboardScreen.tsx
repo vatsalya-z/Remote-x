@@ -21,7 +21,6 @@ import {
   isTauriRuntime,
   openPermissionSettings,
   registerAndConnectSignaling,
-  requestAccessibilityPermission,
   requestScreenRecordingPermission,
   respondConnectionRequestNative,
   sendSessionFile,
@@ -51,6 +50,7 @@ export function DashboardScreen({
   onRevokeIdentity,
   onReprovisionIdentity,
   onConnectDevice,
+  onOpenPermissionSetup,
 }: {
   systemInfo: SystemInfoDto;
   identity: PreviewDeviceIdentityDto;
@@ -62,6 +62,7 @@ export function DashboardScreen({
   onRevokeIdentity?: () => void;
   onReprovisionIdentity?: () => void;
   onConnectDevice?: (deviceId: string) => void;
+  onOpenPermissionSetup?: () => void;
 }) {
   const defaultDeviceName =
     systemInfo.os === 'windows'
@@ -501,36 +502,24 @@ export function DashboardScreen({
               Auto-Detect Server
             </button>
             {systemInfo.os === 'macos' ? (
-              <>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() =>
-                    void requestScreenRecordingPermission().then(async (granted) => {
-                      if (granted !== true) {
-                        await openPermissionSettings('macos_screen_recording').catch(() => {});
-                      }
-                      onReload();
-                    })
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  if (onOpenPermissionSetup) {
+                    onOpenPermissionSetup();
+                    return;
                   }
-                >
-                  Request Screen Permission
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() =>
-                    void requestAccessibilityPermission().then(async (granted) => {
-                      if (granted !== true) {
-                        await openPermissionSettings('macos_accessibility').catch(() => {});
-                      }
-                      onReload();
-                    })
-                  }
-                >
-                  Request Accessibility Permission
-                </button>
-              </>
+                  void requestScreenRecordingPermission().then(async (granted) => {
+                    if (granted !== true) {
+                      await openPermissionSettings('macos_screen_recording').catch(() => {});
+                    }
+                    onReload();
+                  });
+                }}
+              >
+                Setup macOS Permissions
+              </button>
             ) : null}
           </div>
           {snapshot && snapshot.registeredDevices.length > 0 ? (

@@ -6,31 +6,38 @@ export interface PermissionOnboardingModalProps {
   onAllowPermission: (permissionId: string) => Promise<void>;
   onOpenSettings: (permissionId: string) => Promise<void>;
   onRefresh: () => Promise<void>;
+  onRelaunch?: () => Promise<void>;
   onDismiss: () => void;
 }
 
 function describePermission(perm: PermissionRequirementDto): {
   title: string;
   description: string;
+  tip: string;
   icon: 'screen' | 'input' | 'shield';
 } {
   if (perm.id === 'macos_screen_recording') {
     return {
       title: 'Screen Recording',
-      description: 'Lets approved remote devices view your Mac screen.',
+      description:
+        'Lets approved remote devices view your Mac screen. Turn ON RemoteX in Settings, then click Relaunch RemoteX.',
+      tip: 'Already ON in Settings? Toggle RemoteX OFF → ON (or remove & re-add it after an update), then click Relaunch RemoteX.',
       icon: 'screen',
     };
   }
   if (perm.id === 'macos_accessibility') {
     return {
       title: 'Accessibility Control',
-      description: 'Lets approved remote devices control your mouse and keyboard.',
+      description:
+        'Lets approved remote devices control your mouse and keyboard. Detected automatically once enabled.',
+      tip: 'Already ON in Settings? Toggle RemoteX OFF → ON so macOS trusts this version.',
       icon: 'input',
     };
   }
   return {
     title: perm.label,
     description: perm.detail,
+    tip: 'Enable RemoteX in System Settings — we detect it automatically.',
     icon: 'shield',
   };
 }
@@ -64,15 +71,20 @@ export function PermissionOnboardingModal({
   onAllowPermission,
   onOpenSettings,
   onRefresh,
+  onRelaunch,
   onDismiss,
 }: PermissionOnboardingModalProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [relaunching, setRelaunching] = useState(false);
   const [attemptedIds, setAttemptedIds] = useState<Record<string, boolean>>({});
   const [actionError, setActionError] = useState<string | null>(null);
 
   const totalCount = permissions.length;
   const grantedCount = permissions.filter((p) => p.granted === true).length;
   const allGranted = totalCount > 0 && grantedCount === totalCount;
+  const screenPerm = permissions.find((p) => p.id === 'macos_screen_recording') ?? null;
+  const screenPending = screenPerm !== null && screenPerm.granted !== true;
+  const screenAttempted = Boolean(attemptedIds['macos_screen_recording']);
   const nextPending = permissions.find((p) => p.granted !== true) ?? null;
   const progressPct = totalCount > 0 ? Math.round((grantedCount / totalCount) * 100) : 0;
 
@@ -101,30 +113,39 @@ export function PermissionOnboardingModal({
     if (!allGranted) return;
     const timer = window.setTimeout(() => {
       onDismiss();
-    }, 1400);
+    }, 1200);
     return () => window.clearTimeout(timer);
   }, [allGranted, onDismiss]);
 
-  const handleAllow = async (permissionId: string) => {
+  const handleOpenSetting = async (permissionId: string) => {
     setBusyId(permissionId);
     setActionError(null);
     setAttemptedIds((prev) => ({ ...prev, [permissionId]: true }));
     try {
       await onAllowPermission(permissionId);
       await onRefresh();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to request permission.');
+    } catch {
+      try {
+        await onOpenSettings(permissionId);
+      } catch (fallbackErr) {
+        setActionError(
+          fallbackErr instanceof Error ? fallbackErr.message : 'Unable to open System Settings.',
+        );
+      }
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleOpenSettings = async (permissionId: string) => {
+  const handleRelaunch = async () => {
+    if (!onRelaunch) return;
+    setRelaunching(true);
     setActionError(null);
     try {
-      await onOpenSettings(permissionId);
+      await onRelaunch();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to open System Settings.');
+      setRelaunching(false);
+      setActionError(err instanceof Error ? err.message : 'Unable to relaunch RemoteX.');
     }
   };
 
@@ -141,12 +162,16 @@ export function PermissionOnboardingModal({
             <PermissionIcon kind="shield" />
           </div>
           <div className="rx-perm-header-copy">
-            <h2 id="rx-perm-modal-title">Quick Permission Setup</h2>
+            <h2 id="rx-perm-modal-title">Enable Incoming Access on This Mac</h2>
             <p>
-              Allow these permissions once so approved devices can view and control this Mac
-              smoothly.
+              You can already connect to other devices right now. Flip these switches once in macOS
+              System Settings so approved devices can view and control this Mac.
             </p>
           </div>
+        </div>
+
+        <div className="rx-perm-note">
+          Apple macOS requires enabling these once in System Settings (same as AnyDesk &amp; Zoom).
         </div>
 
         <div className="rx-perm-progress-wrap">
@@ -187,10 +212,7 @@ export function PermissionOnboardingModal({
             const isBusy = busyId === perm.id;
 
             return (
-              <div
-                key={perm.id}
-                className={`rx-perm-row${granted ? ' granted' : ''}`}
-              >
+              <div key={perm.id} className={`rx-perm-row${granted ? ' granted' : ''}`}>
                 <div className="rx-perm-row-main">
                   <div className="rx-perm-row-icon" aria-hidden="true">
                     <PermissionIcon kind={info.icon} />
@@ -198,35 +220,20 @@ export function PermissionOnboardingModal({
                   <div className="rx-perm-row-copy">
                     <div className="rx-perm-row-title">{info.title}</div>
                     <div className="rx-perm-row-desc">{info.description}</div>
-                    {!granted && attempted ? (
-                      <div className="rx-perm-row-tip">
-                        Enable RemoteX in System Settings &mdash; we detect it automatically.
-                      </div>
-                    ) : null}
+                    {!granted && attempted ? <div className="rx-perm-row-tip">{info.tip}</div> : null}
                   </div>
                   <div className="rx-perm-row-actions">
                     {granted ? (
                       <span className="rx-perm-badge-ok">&#10003; Allowed</span>
                     ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-primary rx-perm-allow-btn"
-                          disabled={busyId !== null}
-                          onClick={() => void handleAllow(perm.id)}
-                        >
-                          {isBusy ? 'Allowing...' : 'Allow'}
-                        </button>
-                        {attempted ? (
-                          <button
-                            type="button"
-                            className="btn rx-perm-settings-btn"
-                            onClick={() => void handleOpenSettings(perm.id)}
-                          >
-                            Open Settings
-                          </button>
-                        ) : null}
-                      </>
+                      <button
+                        type="button"
+                        className="btn btn-primary rx-perm-settings-btn"
+                        disabled={busyId !== null || relaunching}
+                        onClick={() => void handleOpenSetting(perm.id)}
+                      >
+                        {isBusy ? 'Opening...' : attempted ? 'Open Again' : 'Open Settings'}
+                      </button>
                     )}
                   </div>
                 </div>
@@ -242,17 +249,27 @@ export function PermissionOnboardingModal({
             </button>
           ) : (
             <>
-              <button type="button" className="btn" onClick={onDismiss}>
-                Remind me later
+              <button type="button" className="btn" disabled={relaunching} onClick={onDismiss}>
+                Later
               </button>
-              {nextPending ? (
+              {screenPending && onRelaunch ? (
+                <button
+                  type="button"
+                  className={screenAttempted ? 'btn btn-primary' : 'btn'}
+                  disabled={busyId !== null || relaunching}
+                  onClick={() => void handleRelaunch()}
+                >
+                  {relaunching ? 'Relaunching...' : 'Relaunch RemoteX'}
+                </button>
+              ) : null}
+              {(!screenPending || !screenAttempted) && nextPending ? (
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={busyId !== null}
-                  onClick={() => void handleAllow(nextPending.id)}
+                  disabled={busyId !== null || relaunching}
+                  onClick={() => void handleOpenSetting(nextPending.id)}
                 >
-                  Allow Next Permission
+                  Open Next Setting
                 </button>
               ) : null}
             </>

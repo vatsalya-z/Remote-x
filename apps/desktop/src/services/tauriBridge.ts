@@ -230,6 +230,11 @@ export async function openPermissionSettings(permissionId: string): Promise<void
   await invoke('open_permission_settings', { permissionId });
 }
 
+export async function relaunchDesktopApp(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('relaunch_app');
+}
+
 export async function registerAndConnectSignaling(params: {
   apiBaseUrl: string;
   wsUrl: string;

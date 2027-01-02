@@ -33,6 +33,7 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
       screen.getByRole('heading', { name: /Connect to a Remote Device/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/not implemented yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('navigates to Devices dashboard showing device ID and connection status', async () => {
@@ -543,10 +544,11 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
     expect(await screen.findByLabelText(/9-Digit Device ID/i)).toHaveValue('645 545 974');
   });
 
-  it('guides users through first-launch OS permissions with Allow and Open Settings', async () => {
+  it('guides users through macOS permissions with honest Open Settings and Relaunch flow', async () => {
     const onAllow = vi.fn().mockResolvedValue(undefined);
     const onOpenSettings = vi.fn().mockResolvedValue(undefined);
     const onRefresh = vi.fn().mockResolvedValue(undefined);
+    const onRelaunch = vi.fn().mockResolvedValue(undefined);
     const onDismiss = vi.fn();
 
     const { rerender } = render(
@@ -568,21 +570,27 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
         onAllowPermission={onAllow}
         onOpenSettings={onOpenSettings}
         onRefresh={onRefresh}
+        onRelaunch={onRelaunch}
         onDismiss={onDismiss}
       />,
     );
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Enable Incoming Access on This Mac')).toBeInTheDocument();
     expect(screen.getByText('Screen Recording')).toBeInTheDocument();
     expect(screen.getByText('Accessibility Control')).toBeInTheDocument();
     expect(screen.getByText('0 of 2 Allowed')).toBeInTheDocument();
+    expect(screen.getByText(/same as AnyDesk/i)).toBeInTheDocument();
 
-    const allowButtons = screen.getAllByRole('button', { name: /^Allow$/i });
-    fireEvent.click(allowButtons[0]);
+    const openButtons = screen.getAllByRole('button', { name: /^Open Settings$/i });
+    expect(openButtons).toHaveLength(2);
+    fireEvent.click(openButtons[0]);
     await waitFor(() => expect(onAllow).toHaveBeenCalledWith('macos_screen_recording'));
-    expect(await screen.findByRole('button', { name: /Open Settings/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Open Settings/i }));
-    await waitFor(() => expect(onOpenSettings).toHaveBeenCalledWith('macos_screen_recording'));
+    expect(await screen.findByText(/Already ON in Settings\?/i)).toBeInTheDocument();
+
+    const relaunchBtn = screen.getByRole('button', { name: /Relaunch RemoteX/i });
+    fireEvent.click(relaunchBtn);
+    await waitFor(() => expect(onRelaunch).toHaveBeenCalledTimes(1));
 
     rerender(
       <PermissionOnboardingModal
@@ -603,6 +611,7 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
         onAllowPermission={onAllow}
         onOpenSettings={onOpenSettings}
         onRefresh={onRefresh}
+        onRelaunch={onRelaunch}
         onDismiss={onDismiss}
       />,
     );
