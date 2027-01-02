@@ -375,6 +375,36 @@ pub mod commands {
     }
 
     #[tauri::command]
+    pub fn open_permission_settings(permission_id: String) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            let url = match permission_id.as_str() {
+                "macos_screen_recording" => {
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                }
+                "macos_accessibility" => {
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+                }
+                _ => {
+                    return Err(format!(
+                        "Unsupported permission settings id: {permission_id}"
+                    ))
+                }
+            };
+            std::process::Command::new("/usr/bin/open")
+                .arg(url)
+                .status()
+                .map_err(|e| format!("Failed to open macOS System Settings: {e}"))?;
+            Ok(())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = permission_id;
+            Ok(())
+        }
+    }
+
+    #[tauri::command]
     pub async fn register_and_connect_signaling(
         state: State<'_, Arc<NativeRuntimeState>>,
         api_base_url: String,
@@ -698,6 +728,7 @@ pub fn run() {
             commands::list_native_displays,
             commands::request_screen_recording_permission,
             commands::request_accessibility_permission,
+            commands::open_permission_settings,
             commands::register_device_with_control_plane,
             commands::register_and_connect_signaling,
             commands::list_account_devices,

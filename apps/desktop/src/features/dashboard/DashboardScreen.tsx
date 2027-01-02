@@ -3,7 +3,15 @@ import { ConnectionStatusCard } from '../../components/ConnectionStatusCard';
 import { DeviceIdCard } from '../../components/DeviceIdCard';
 import { HostApprovalModal } from '../../components/HostApprovalModal';
 import { NoticeBanner } from '../../components/NoticeBanner';
-import { deriveWsSignalingUrl, getApiBaseUrl, setApiBaseUrl } from '../../services/controlPlaneApi';
+import {
+  API_URL_UPDATED_EVENT,
+  clearCustomApiUrlOverride,
+  deriveWsSignalingUrl,
+  discoverLiveServerEndpoint,
+  getApiBaseUrl,
+  isCustomApiUrlOverride,
+  setApiBaseUrl,
+} from '../../services/controlPlaneApi';
 import {
   disconnectActiveSession,
   extractErrorMessage,
@@ -11,6 +19,7 @@ import {
   fetchLiveSessionTelemetry,
   fetchNativeDisplays,
   isTauriRuntime,
+  openPermissionSettings,
   registerAndConnectSignaling,
   requestAccessibilityPermission,
   requestScreenRecordingPermission,
@@ -105,6 +114,35 @@ export function DashboardScreen({
     return () => window.clearInterval(timer);
   }, [nativeActive]);
 
+  useEffect(() => {
+    const syncUrl = () => {
+      const latest = getApiBaseUrl();
+      setApiUrl(latest);
+      setWsUrl(deriveWsSignalingUrl(latest));
+    };
+    window.addEventListener(API_URL_UPDATED_EVENT, syncUrl);
+    return () => window.removeEventListener(API_URL_UPDATED_EVENT, syncUrl);
+  }, []);
+
+  const handleAutoDetectServer = async () => {
+    setActionBusy(true);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      clearCustomApiUrlOverride();
+      const found = await discoverLiveServerEndpoint({ force: true });
+      if (!found) {
+        setActionError('Could not reach auto-discovery endpoint. Check internet connection.');
+        return;
+      }
+      setApiUrl(found.apiBaseUrl);
+      setWsUrl(found.wsUrl);
+      setActionMessage(`Synced to latest RemoteX server: ${found.apiBaseUrl}`);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleGoOnline = async () => {
     if (!accessToken) {
       setActionError('Sign in on the Account screen before registering this device.');
@@ -114,9 +152,20 @@ export function DashboardScreen({
     setActionError(null);
     setActionMessage(null);
     try {
+      let targetApi = apiUrl;
+      let targetWs = wsUrl;
+      if (!isCustomApiUrlOverride()) {
+        const discovered = await discoverLiveServerEndpoint();
+        if (discovered) {
+          targetApi = discovered.apiBaseUrl;
+          targetWs = discovered.wsUrl;
+          setApiUrl(targetApi);
+          setWsUrl(targetWs);
+        }
+      }
       const reg = await registerAndConnectSignaling({
-        apiBaseUrl: apiUrl,
-        wsUrl,
+        apiBaseUrl: targetApi,
+        wsUrl: targetWs,
         accessToken,
         deviceName,
       });
@@ -379,7 +428,7 @@ export function DashboardScreen({
                 onChange={(e) => {
                   const next = e.target.value;
                   setApiUrl(next);
-                  setApiBaseUrl(next);
+                  setApiBaseUrl(next, { manual: true });
                   setWsUrl(deriveWsSignalingUrl(next));
                 }}
               />
@@ -443,19 +492,41 @@ export function DashboardScreen({
             >
               Register &amp; Go Online
             </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={actionBusy}
+              onClick={() => void handleAutoDetectServer()}
+            >
+              Auto-Detect Server
+            </button>
             {systemInfo.os === 'macos' ? (
               <>
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => void requestScreenRecordingPermission().then(() => onReload())}
+                  onClick={() =>
+                    void requestScreenRecordingPermission().then(async (granted) => {
+                      if (granted !== true) {
+                        await openPermissionSettings('macos_screen_recording').catch(() => {});
+                      }
+                      onReload();
+                    })
+                  }
                 >
                   Request Screen Permission
                 </button>
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => void requestAccessibilityPermission().then(() => onReload())}
+                  onClick={() =>
+                    void requestAccessibilityPermission().then(async (granted) => {
+                      if (granted !== true) {
+                        await openPermissionSettings('macos_accessibility').catch(() => {});
+                      }
+                      onReload();
+                    })
+                  }
                 >
                   Request Accessibility Permission
                 </button>

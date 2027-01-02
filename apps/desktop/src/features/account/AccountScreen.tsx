@@ -1,6 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { NoticeBanner } from '../../components/NoticeBanner';
 import {
+  API_URL_UPDATED_EVENT,
+  clearCustomApiUrlOverride,
+  discoverLiveServerEndpoint,
   enrollTotpMfa,
   loginAccount,
   logoutAccount,
@@ -40,6 +43,30 @@ export function AccountScreen({
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [mfaUri, setMfaUri] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+
+  useEffect(() => {
+    const syncUrl = () => setApiBaseUrlState(getApiBaseUrl());
+    window.addEventListener(API_URL_UPDATED_EVENT, syncUrl);
+    return () => window.removeEventListener(API_URL_UPDATED_EVENT, syncUrl);
+  }, []);
+
+  const handleAutoDetect = async () => {
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      clearCustomApiUrlOverride();
+      const found = await discoverLiveServerEndpoint({ force: true });
+      if (!found) {
+        setErrorMessage('Could not reach auto-discovery endpoint. Check internet connection.');
+        return;
+      }
+      setApiBaseUrlState(found.apiBaseUrl);
+      setStatusMessage(`Connected to latest RemoteX server: ${found.apiBaseUrl}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -147,21 +174,32 @@ export function AccountScreen({
 
       <section className="card" style={{ maxWidth: 560, marginBottom: 16 }}>
         <label style={{ display: 'block', fontSize: 12 }}>
-          <strong>Host Control Plane API URL</strong>
-          <input
-            className="input-text"
-            type="url"
-            placeholder="http://192.168.1.6:4000/api/v1"
-            value={apiBaseUrl}
-            onChange={(e) => {
-              setApiBaseUrlState(e.target.value);
-              setApiBaseUrl(e.target.value);
-            }}
-            style={{ marginTop: 6 }}
-          />
+          <strong>RemoteX Server API URL (Auto-Synced)</strong>
+          <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+            <input
+              className="input-text"
+              type="url"
+              placeholder="Auto-detected on launch"
+              value={apiBaseUrl}
+              onChange={(e) => {
+                setApiBaseUrlState(e.target.value);
+                setApiBaseUrl(e.target.value, { manual: true });
+              }}
+              style={{ flex: 1, minWidth: 220 }}
+            />
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => void handleAutoDetect()}
+            >
+              Auto-Detect Server
+            </button>
+          </div>
         </label>
         <p className="muted" style={{ fontSize: 11, marginTop: 6, marginBottom: 0 }}>
-          Update this if your Mac M1 Host Wi-Fi IP changes (no rebuild required).
+          RemoteX automatically discovers the live server URL on launch — no manual URL sharing
+          needed.
         </p>
       </section>
 

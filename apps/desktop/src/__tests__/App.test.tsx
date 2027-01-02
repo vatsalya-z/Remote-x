@@ -4,6 +4,7 @@ import { App } from '../app/App';
 import { DeviceIdCard } from '../components/DeviceIdCard';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { HostApprovalModal } from '../components/HostApprovalModal';
+import { PermissionOnboardingModal } from '../components/PermissionOnboardingModal';
 import {
   avccCodecString,
   mapPointerToVideoRect,
@@ -12,6 +13,13 @@ import {
 import { AddressBookScreen } from '../features/address-book/AddressBookScreen';
 import { DiagnosticsScreen } from '../features/diagnostics/DiagnosticsScreen';
 import { HistoryScreen } from '../features/history/HistoryScreen';
+import {
+  clearCustomApiUrlOverride,
+  discoverLiveServerEndpoint,
+  getApiBaseUrl,
+  loginAccount,
+  setApiBaseUrl,
+} from '../services/controlPlaneApi';
 
 function ExplodingChild(): never {
   throw new Error('Simulated render failure');
@@ -533,5 +541,129 @@ describe('RemoteX Desktop Shell (Phase 1)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Connect$/i }));
 
     expect(await screen.findByLabelText(/9-Digit Device ID/i)).toHaveValue('645 545 974');
+  });
+
+  it('guides users through first-launch OS permissions with Allow and Open Settings', async () => {
+    const onAllow = vi.fn().mockResolvedValue(undefined);
+    const onOpenSettings = vi.fn().mockResolvedValue(undefined);
+    const onRefresh = vi.fn().mockResolvedValue(undefined);
+    const onDismiss = vi.fn();
+
+    const { rerender } = render(
+      <PermissionOnboardingModal
+        permissions={[
+          {
+            id: 'macos_screen_recording',
+            label: 'macOS Screen Recording (TCC)',
+            granted: false,
+            detail: 'Screen recording required.',
+          },
+          {
+            id: 'macos_accessibility',
+            label: 'macOS Accessibility (TCC)',
+            granted: false,
+            detail: 'Accessibility required.',
+          },
+        ]}
+        onAllowPermission={onAllow}
+        onOpenSettings={onOpenSettings}
+        onRefresh={onRefresh}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Screen Recording')).toBeInTheDocument();
+    expect(screen.getByText('Accessibility Control')).toBeInTheDocument();
+    expect(screen.getByText('0 of 2 Allowed')).toBeInTheDocument();
+
+    const allowButtons = screen.getAllByRole('button', { name: /^Allow$/i });
+    fireEvent.click(allowButtons[0]);
+    await waitFor(() => expect(onAllow).toHaveBeenCalledWith('macos_screen_recording'));
+    expect(await screen.findByRole('button', { name: /Open Settings/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Open Settings/i }));
+    await waitFor(() => expect(onOpenSettings).toHaveBeenCalledWith('macos_screen_recording'));
+
+    rerender(
+      <PermissionOnboardingModal
+        permissions={[
+          {
+            id: 'macos_screen_recording',
+            label: 'macOS Screen Recording (TCC)',
+            granted: true,
+            detail: 'Screen recording required.',
+          },
+          {
+            id: 'macos_accessibility',
+            label: 'macOS Accessibility (TCC)',
+            granted: true,
+            detail: 'Accessibility required.',
+          },
+        ]}
+        onAllowPermission={onAllow}
+        onOpenSettings={onOpenSettings}
+        onRefresh={onRefresh}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    expect(screen.getByText('2 of 2 Allowed')).toBeInTheDocument();
+    expect(screen.getByText(/All Permissions Granted!/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Continue to RemoteX/i }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('auto-discovers the live server endpoint and retries once on dead tunnel errors', async () => {
+    window.localStorage.clear();
+    clearCustomApiUrlOverride();
+    setApiBaseUrl('https://old-expired-tunnel.trycloudflare.com/api/v1');
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          apiBaseUrl: 'https://fresh-live-tunnel.trycloudflare.com/api/v1',
+          wsUrl: 'wss://fresh-live-tunnel.trycloudflare.com/v1/ws',
+          updatedAt: '2027-01-02T12:00:00.000Z',
+        }),
+      } as Response);
+
+    const discovered = await discoverLiveServerEndpoint();
+    expect(discovered?.apiBaseUrl).toBe('https://fresh-live-tunnel.trycloudflare.com/api/v1');
+    expect(getApiBaseUrl()).toBe('https://fresh-live-tunnel.trycloudflare.com/api/v1');
+
+    // Manual override blocks passive auto-discovery unless forced.
+    setApiBaseUrl('http://127.0.0.1:4000/api/v1', { manual: true });
+    expect(await discoverLiveServerEndpoint()).toBeNull();
+    expect(getApiBaseUrl()).toBe('http://127.0.0.1:4000/api/v1');
+
+    // Clearing override allows self-healing retry when the saved tunnel URL fails.
+    clearCustomApiUrlOverride();
+    setApiBaseUrl('https://dead-tunnel.trycloudflare.com/api/v1');
+    fetchSpy
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          apiBaseUrl: 'https://recovered-tunnel.trycloudflare.com/api/v1',
+          wsUrl: 'wss://recovered-tunnel.trycloudflare.com/v1/ws',
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            user: { id: 'u1', email: 'test@remotex.io', displayName: 'Test' },
+            session: { accessToken: 'tok', refreshToken: 'ref', expiresAt: 9999999999 },
+          }),
+      } as Response);
+
+    const loginRes = await loginAccount('test@remotex.io', 'password123');
+    expect(loginRes.user.email).toBe('test@remotex.io');
+    expect(getApiBaseUrl()).toBe('https://recovered-tunnel.trycloudflare.com/api/v1');
+
+    fetchSpy.mockRestore();
+    window.localStorage.clear();
   });
 });

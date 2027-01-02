@@ -10,11 +10,46 @@ import type {
 } from '../types/desktop';
 
 const API_URL_STORAGE_KEY = 'remotex_api_base_url';
+const CUSTOM_API_OVERRIDE_KEY = 'remotex_custom_api_override';
 
-function envApiBaseUrl(): string | undefined {
+export const API_URL_UPDATED_EVENT = 'remotex:api-url-updated';
+export const DEFAULT_ENDPOINT_DISCOVERY_URL =
+  'https://wckruqmijgvkdajaezyd.supabase.co/storage/v1/object/public/remotex-bootstrap/endpoint.json';
+
+export interface DiscoveredServerEndpoint {
+  apiBaseUrl: string;
+  wsUrl: string;
+  updatedAt?: string;
+}
+
+function envValue(name: string): string | undefined {
   if (typeof import.meta === 'undefined') return undefined;
-  return (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    ?.VITE_API_BASE_URL;
+  return (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.[name];
+}
+
+export function getEndpointDiscoveryUrl(): string {
+  return (envValue('VITE_ENDPOINT_DISCOVERY_URL') || DEFAULT_ENDPOINT_DISCOVERY_URL).trim();
+}
+
+export function isCustomApiUrlOverride(): boolean {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(CUSTOM_API_OVERRIDE_KEY) === '1';
+    }
+  } catch {
+    // Ignore storage access errors in restricted webviews.
+  }
+  return false;
+}
+
+export function clearCustomApiUrlOverride(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(CUSTOM_API_OVERRIDE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted webviews.
+  }
 }
 
 export function getApiBaseUrl(): string {
@@ -26,10 +61,10 @@ export function getApiBaseUrl(): string {
   } catch {
     // Ignore storage access errors in restricted webviews.
   }
-  return (envApiBaseUrl() || 'http://localhost:4000/api/v1').replace(/\/+$/, '');
+  return (envValue('VITE_API_BASE_URL') || 'http://localhost:4000/api/v1').replace(/\/+$/, '');
 }
 
-export function setApiBaseUrl(url: string): void {
+export function setApiBaseUrl(url: string, options?: { manual?: boolean }): void {
   const trimmed = url.trim().replace(/\/+$/, '');
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -38,9 +73,26 @@ export function setApiBaseUrl(url: string): void {
       } else {
         window.localStorage.removeItem(API_URL_STORAGE_KEY);
       }
+      if (options?.manual === true) {
+        if (trimmed) {
+          window.localStorage.setItem(CUSTOM_API_OVERRIDE_KEY, '1');
+        } else {
+          window.localStorage.removeItem(CUSTOM_API_OVERRIDE_KEY);
+        }
+      } else if (options?.manual === false) {
+        window.localStorage.removeItem(CUSTOM_API_OVERRIDE_KEY);
+      }
     }
   } catch {
     // Ignore storage access errors in restricted webviews.
+  }
+
+  if (typeof window !== 'undefined' && trimmed) {
+    window.dispatchEvent(
+      new CustomEvent(API_URL_UPDATED_EVENT, {
+        detail: { apiBaseUrl: trimmed, wsUrl: deriveWsSignalingUrl(trimmed) },
+      }),
+    );
   }
 }
 
@@ -61,6 +113,53 @@ export function deriveWsSignalingUrl(apiBaseUrl: string): string {
   }
 }
 
+export async function discoverLiveServerEndpoint(options?: {
+  force?: boolean;
+  timeoutMs?: number;
+}): Promise<DiscoveredServerEndpoint | null> {
+  if (!options?.force && isCustomApiUrlOverride()) {
+    return null;
+  }
+  const discoveryUrl = getEndpointDiscoveryUrl();
+  if (!discoveryUrl) return null;
+
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), options?.timeoutMs ?? 5000);
+  try {
+    const sep = discoveryUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${discoveryUrl}${sep}t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      apiBaseUrl?: unknown;
+      wsUrl?: unknown;
+      updatedAt?: unknown;
+    };
+    const apiBaseUrl =
+      typeof data.apiBaseUrl === 'string' ? data.apiBaseUrl.trim().replace(/\/+$/, '') : '';
+    if (!/^https?:\/\//i.test(apiBaseUrl)) {
+      return null;
+    }
+    const wsUrl =
+      typeof data.wsUrl === 'string' && /^wss?:\/\//i.test(data.wsUrl.trim())
+        ? data.wsUrl.trim()
+        : deriveWsSignalingUrl(apiBaseUrl);
+    setApiBaseUrl(apiBaseUrl, { manual: false });
+    return {
+      apiBaseUrl,
+      wsUrl,
+      updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+    };
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 async function apiFetch<T>(
   path: string,
   options: { method?: string; token?: string | null; body?: unknown } = {},
@@ -71,11 +170,41 @@ async function apiFetch<T>(
   if (options.token) {
     headers.Authorization = `Bearer ${options.token}`;
   }
-  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+  const init: RequestInit = {
     method: options.method ?? 'GET',
     headers,
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-  });
+  };
+
+  const currentBase = getApiBaseUrl();
+  let res: Response;
+  let shouldRetryDiscovery = false;
+  let networkError: unknown = null;
+
+  try {
+    res = await fetch(`${currentBase}${path}`, init);
+    if ((res.status === 502 || res.status === 503 || res.status === 530) && !isCustomApiUrlOverride()) {
+      shouldRetryDiscovery = true;
+    }
+  } catch (err) {
+    networkError = err;
+    res = undefined as unknown as Response;
+    if (!isCustomApiUrlOverride()) {
+      shouldRetryDiscovery = true;
+    } else {
+      throw err;
+    }
+  }
+
+  if (shouldRetryDiscovery) {
+    const discovered = await discoverLiveServerEndpoint({ force: true });
+    if (discovered && discovered.apiBaseUrl !== currentBase) {
+      res = await fetch(`${discovered.apiBaseUrl}${path}`, init);
+    } else if (networkError !== null) {
+      throw networkError;
+    }
+  }
+
   const text = await res.text();
   const parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   if (!res.ok) {

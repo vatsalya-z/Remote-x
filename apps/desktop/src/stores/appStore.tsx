@@ -28,6 +28,7 @@ interface AppContextValue {
   deviceIdentity: PreviewDeviceIdentityDto | null;
   connectionStatus: ConnectionStatusDto | null;
   reload: () => Promise<void>;
+  refreshSystemInfoSilently: () => Promise<void>;
   rotateIdentityKey: () => Promise<void>;
   revokeIdentity: () => Promise<void>;
   reprovisionIdentity: () => Promise<void>;
@@ -61,6 +62,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setError(extractErrorMessage(err, 'Failed to load desktop runtime state.'));
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  const refreshSystemInfoSilently = useCallback(async () => {
+    try {
+      const sys = await fetchSystemInfo();
+      setSystemInfo(sys);
+    } catch {
+      // Silent background poll; keep existing state on transient read failure.
     }
   }, []);
 
@@ -127,6 +137,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         deviceIdentity,
         connectionStatus,
         reload,
+        refreshSystemInfoSilently,
         rotateIdentityKey,
         revokeIdentity,
         reprovisionIdentity,

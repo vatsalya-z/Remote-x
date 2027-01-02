@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { NoticeBanner } from '../../components/NoticeBanner';
 import {
+  API_URL_UPDATED_EVENT,
+  clearCustomApiUrlOverride,
   deriveWsSignalingUrl,
+  discoverLiveServerEndpoint,
   fetchAddressBook,
   fetchSessionHistory,
   getApiBaseUrl,
+  isCustomApiUrlOverride,
   setApiBaseUrl,
 } from '../../services/controlPlaneApi';
 import {
@@ -248,6 +252,16 @@ export function WelcomeScreen({
   };
 
   useEffect(() => {
+    const syncUrl = () => {
+      const latest = getApiBaseUrl();
+      setApiUrl(latest);
+      setWsUrl(deriveWsSignalingUrl(latest));
+    };
+    window.addEventListener(API_URL_UPDATED_EVENT, syncUrl);
+    return () => window.removeEventListener(API_URL_UPDATED_EVENT, syncUrl);
+  }, []);
+
+  useEffect(() => {
     if (!isNative) return;
     let cancelled = false;
     void fetchHardwareProfile()
@@ -348,9 +362,20 @@ export function WelcomeScreen({
     setActionError(null);
     setActionMsg(null);
     try {
+      let targetApi = apiUrl;
+      let targetWs = wsUrl;
+      if (!isCustomApiUrlOverride()) {
+        const discovered = await discoverLiveServerEndpoint();
+        if (discovered) {
+          targetApi = discovered.apiBaseUrl;
+          targetWs = discovered.wsUrl;
+          setApiUrl(targetApi);
+          setWsUrl(targetWs);
+        }
+      }
       const reg = await registerAndConnectSignaling({
-        apiBaseUrl: apiUrl,
-        wsUrl,
+        apiBaseUrl: targetApi,
+        wsUrl: targetWs,
         accessToken,
         deviceName: deviceLabel,
       });
@@ -1279,7 +1304,7 @@ export function WelcomeScreen({
                 onChange={(e) => {
                   const next = e.target.value;
                   setApiUrl(next);
-                  setApiBaseUrl(next);
+                  setApiBaseUrl(next, { manual: true });
                   setWsUrl(deriveWsSignalingUrl(next));
                 }}
               />
@@ -1303,6 +1328,29 @@ export function WelcomeScreen({
                 onClick={() => void handleGoOnline()}
               >
                 {busyAction ? 'Connecting…' : 'Register & Go Online'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busyAction}
+                onClick={() => {
+                  clearCustomApiUrlOverride();
+                  setBusyAction(true);
+                  setActionError(null);
+                  void discoverLiveServerEndpoint({ force: true })
+                    .then((found) => {
+                      if (!found) {
+                        setActionError('Could not reach auto-discovery endpoint.');
+                        return;
+                      }
+                      setApiUrl(found.apiBaseUrl);
+                      setWsUrl(found.wsUrl);
+                      setActionMsg(`Synced to latest server: ${found.apiBaseUrl}`);
+                    })
+                    .finally(() => setBusyAction(false));
+                }}
+              >
+                Auto-Detect Server
               </button>
               <button
                 type="button"

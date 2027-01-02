@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { HostApprovalModal } from '../components/HostApprovalModal';
 import { NoticeBanner } from '../components/NoticeBanner';
+import { PermissionOnboardingModal } from '../components/PermissionOnboardingModal';
 import { Sidebar } from '../components/Sidebar';
 import { TopCommandBar } from '../components/TopCommandBar';
 import { AboutScreen } from '../features/about/AboutScreen';
@@ -14,7 +15,7 @@ import { HistoryScreen } from '../features/history/HistoryScreen';
 import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { WelcomeScreen } from '../features/welcome/WelcomeScreen';
 import { useTheme } from '../hooks/useTheme';
-import { refreshAuthSession } from '../services/controlPlaneApi';
+import { discoverLiveServerEndpoint, refreshAuthSession } from '../services/controlPlaneApi';
 import {
   clearAuthRefreshToken,
   disconnectActiveSession,
@@ -22,6 +23,9 @@ import {
   fetchLiveSessionTelemetry,
   isTauriRuntime,
   loadAuthRefreshToken,
+  openPermissionSettings,
+  requestAccessibilityPermission,
+  requestScreenRecordingPermission,
   respondConnectionRequestNative,
   storeAuthRefreshToken,
   updateRuntimeAccessToken,
@@ -38,6 +42,14 @@ function DesktopShell() {
   const [globalSnapshot, setGlobalSnapshot] = useState<SessionRuntimeSnapshotDto | null>(null);
   const [globalBusy, setGlobalBusy] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [permModalSnoozed, setPermModalSnoozed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('remotex.permissions.snoozed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [permModalForcedOpen, setPermModalForcedOpen] = useState(false);
   const {
     route,
     setRoute,
@@ -51,6 +63,7 @@ function DesktopShell() {
     deviceIdentity,
     connectionStatus,
     reload,
+    refreshSystemInfoSilently,
     rotateIdentityKey,
     revokeIdentity,
     reprovisionIdentity,
@@ -77,25 +90,26 @@ function DesktopShell() {
     [],
   );
 
-  // Restore Supabase session from OS Keychain on app launch (no plaintext localStorage token).
+  // Auto-discover the latest live server URL, then restore Supabase session from OS Keychain.
   useEffect(() => {
     if (!nativeActive) return;
     let cancelled = false;
-    void loadAuthRefreshToken()
-      .then(async (saved) => {
-        if (!saved || cancelled) return;
-        const res = await refreshAuthSession(saved);
-        if (cancelled || !res.session) return;
-        applySessionTokens(
-          res.user,
-          res.session.accessToken,
-          res.session.refreshToken,
-          res.session.expiresAt,
-        );
-      })
-      .catch(() => {
-        // Stale or offline server; user can sign in manually on Account screen.
-      });
+    void (async () => {
+      await discoverLiveServerEndpoint().catch(() => null);
+      if (cancelled) return;
+      const saved = await loadAuthRefreshToken().catch(() => null);
+      if (!saved || cancelled) return;
+      const res = await refreshAuthSession(saved);
+      if (cancelled || !res.session) return;
+      applySessionTokens(
+        res.user,
+        res.session.accessToken,
+        res.session.refreshToken,
+        res.session.expiresAt,
+      );
+    })().catch(() => {
+      // Stale or offline server; user can sign in manually on Account screen.
+    });
     return () => {
       cancelled = true;
     };
@@ -171,6 +185,45 @@ function DesktopShell() {
     }
   };
 
+  const requiredPermissions = systemInfo?.platformCapabilities.permissionsRequired ?? [];
+  const pendingPermissions = requiredPermissions.filter((p) => p.granted === false);
+  const shouldAutoOpenPermModal =
+    nativeActive &&
+    !loading &&
+    systemInfo?.runtimeMode === 'tauri' &&
+    pendingPermissions.length > 0 &&
+    !permModalSnoozed;
+  const showPermModal =
+    (shouldAutoOpenPermModal || permModalForcedOpen) && requiredPermissions.length > 0;
+
+  const handleDismissPermModal = useCallback(() => {
+    setPermModalForcedOpen(false);
+    setPermModalSnoozed(true);
+    try {
+      sessionStorage.setItem('remotex.permissions.snoozed', '1');
+    } catch {
+      // Ignore sessionStorage restrictions.
+    }
+  }, []);
+
+  const handleAllowPermission = useCallback(
+    async (permissionId: string) => {
+      if (permissionId === 'macos_screen_recording') {
+        const granted = await requestScreenRecordingPermission();
+        if (granted !== true) {
+          await openPermissionSettings('macos_screen_recording');
+        }
+      } else if (permissionId === 'macos_accessibility') {
+        const granted = await requestAccessibilityPermission();
+        if (granted !== true) {
+          await openPermissionSettings('macos_accessibility');
+        }
+      }
+      await refreshSystemInfoSilently();
+    },
+    [refreshSystemInfoSilently],
+  );
+
   const liveIncomingRequests = (globalSnapshot?.incomingRequests ?? []).filter((r) => {
     const exp = Date.parse(r.expiresAt);
     return !Number.isFinite(exp) || exp > Date.now();
@@ -231,6 +284,38 @@ function DesktopShell() {
 
         <main className="main-area">
           {globalError ? <NoticeBanner tone="err">{globalError}</NoticeBanner> : null}
+
+          {nativeActive &&
+          !showPermModal &&
+          permModalSnoozed &&
+          pendingPermissions.length > 0 ? (
+            <NoticeBanner tone="warn">
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span>
+                  <strong>
+                    {pendingPermissions.length} OS permission
+                    {pendingPermissions.length > 1 ? 's' : ''} needed
+                  </strong>{' '}
+                  for full remote viewing &amp; control.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setPermModalForcedOpen(true)}
+                >
+                  Complete Setup
+                </button>
+              </div>
+            </NoticeBanner>
+          ) : null}
 
           {showGlobalSessionBar && globalSnapshot ? (
             <NoticeBanner tone="ok">
@@ -391,6 +476,16 @@ function DesktopShell() {
           ) : null}
         </main>
       </div>
+
+      {showPermModal ? (
+        <PermissionOnboardingModal
+          permissions={requiredPermissions}
+          onAllowPermission={handleAllowPermission}
+          onOpenSettings={openPermissionSettings}
+          onRefresh={refreshSystemInfoSilently}
+          onDismiss={handleDismissPermModal}
+        />
+      ) : null}
     </div>
   );
 }

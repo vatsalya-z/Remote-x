@@ -225,6 +225,11 @@ export async function requestAccessibilityPermission(): Promise<boolean | null> 
   return invoke<boolean | null>('request_accessibility_permission');
 }
 
+export async function openPermissionSettings(permissionId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('open_permission_settings', { permissionId });
+}
+
 export async function registerAndConnectSignaling(params: {
   apiBaseUrl: string;
   wsUrl: string;

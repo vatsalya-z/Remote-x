@@ -1,7 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CapabilityMatrix } from '../../components/CapabilityMatrix';
 import { NoticeBanner } from '../../components/NoticeBanner';
-import { getApiBaseUrl, setApiBaseUrl } from '../../services/controlPlaneApi';
+import {
+  API_URL_UPDATED_EVENT,
+  clearCustomApiUrlOverride,
+  discoverLiveServerEndpoint,
+  getApiBaseUrl,
+  setApiBaseUrl,
+} from '../../services/controlPlaneApi';
 import { checkBackendHealth } from '../../services/tauriBridge';
 import type {
   ApiHealthResponse,
@@ -25,6 +31,33 @@ export function SettingsScreen({
   const [checking, setChecking] = useState(false);
   const [health, setHealth] = useState<ApiHealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncUrl = () => setApiUrl(getApiBaseUrl());
+    window.addEventListener(API_URL_UPDATED_EVENT, syncUrl);
+    return () => window.removeEventListener(API_URL_UPDATED_EVENT, syncUrl);
+  }, []);
+
+  const handleAutoDetect = async () => {
+    setChecking(true);
+    setHealth(null);
+    setHealthError(null);
+    try {
+      clearCustomApiUrlOverride();
+      const found = await discoverLiveServerEndpoint({ force: true });
+      if (!found) {
+        setHealthError('Could not reach auto-discovery endpoint.');
+        return;
+      }
+      setApiUrl(found.apiBaseUrl);
+      const data = await checkBackendHealth(found.apiBaseUrl);
+      setHealth(data);
+    } catch (err) {
+      setHealthError(err instanceof Error ? err.message : 'Unable to reach discovered server.');
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const runHealthCheck = async () => {
     setChecking(true);
@@ -87,12 +120,20 @@ export function SettingsScreen({
             value={apiUrl}
             onChange={(e) => {
               setApiUrl(e.target.value);
-              setApiBaseUrl(e.target.value);
+              setApiBaseUrl(e.target.value, { manual: true });
             }}
           />
           <div className="row-actions">
             <button type="button" className="btn" onClick={runHealthCheck} disabled={checking}>
               {checking ? 'Checking...' : 'Check /api/v1/health'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleAutoDetect()}
+              disabled={checking}
+            >
+              Auto-Detect Server
             </button>
           </div>
           {health ? (
